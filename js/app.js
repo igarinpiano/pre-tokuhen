@@ -480,26 +480,27 @@ function printRange(view, from, to) {
 //                         landscape     portrait
 //   desktop, 10mm margin  277 × 190     190 × 277
 //   Chrome (iPhone)       254 × 173     178 × 249
-//   Safari (iPhone)       240 × 156     163 × 238
+//   Safari (iPhone)       236 × 153     160 × 234
 //
-// Each set is a different page width, and the print styles can see the page width (but not,
-// reliably, its height), so each page gets one scale per row of boxes below, and the printed
-// page width picks which applies: min/max are page widths in CSS px, width × height the box
-// (in mm, a little under the measured space) the page must fit at that width.
+// Each is a different page width. So each page gets one scale per row of boxes below, and the
+// width of the printed page picks which applies: min/max are page widths in CSS px, and
+// width × height the box (in mm, a little under the measured space) to fit at that width.
+// The width is read with a container query on #print-area: Safari on iPhone answers print
+// media queries with the phone screen's width instead of the paper's.
 const PRINT_BOXES = [
   { min: 1040, max: Infinity, width: 275, height: 186 }, // desktop, landscape
   { min: 950, max: 1040, width: 251, height: 169 }, // Chrome on iPhone, landscape
-  { min: 800, max: 950, width: 235, height: 152 }, // Safari on iPhone, landscape
+  { min: 800, max: 950, width: 233, height: 147 }, // Safari on iPhone, landscape
   { min: 712, max: 800, width: 188, height: 272 }, // desktop, portrait
   { min: 668, max: 712, width: 177, height: 244 }, // Chrome on iPhone, portrait
-  { min: 0, max: 668, width: 161, height: 232 }, // Safari on iPhone, portrait
+  { min: 0, max: 668, width: 158, height: 226 }, // Safari on iPhone, portrait
 ];
 
 // Applies each page's scale for the width of the page it is printed on.
 const printFitCSS = () =>
   PRINT_BOXES.map((b, i) => {
     const range = [b.min > 0 && `(min-width: ${b.min}px)`, b.max < Infinity && `(max-width: ${b.max - 0.02}px)`].filter(Boolean);
-    return `@media print and ${range.join(" and ")} { #print-area .print-page { zoom: var(--fit-${i}, 1); } }`;
+    return `@container print-area ${range.join(" and ")} { .print-page { zoom: var(--fit-${i}, 1); } }`;
   }).join("\n");
 
 function fitPages(area) {
