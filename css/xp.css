@@ -486,7 +486,6 @@ html.xp .badge-changed { border-radius: 2px; }
   padding: 10px 14px 10px 10px;
 }
 .xp-window .day-slot.is-multi { background: #f8f7f2; border-color: #d6d2c2; }
-.xp-window .day-slot.is-live { outline: 2px solid var(--today); outline-offset: 1px; }
 .xp-window .day-period {
   align-items: center;
   justify-content: center;
@@ -494,7 +493,7 @@ html.xp .badge-changed { border-radius: 2px; }
   background: #fff;
   border: 1px solid var(--xp-field);
   color: #000;
-  align-self: start;
+  align-self: stretch;
 }
 .xp-window .day-period-num { font-family: var(--xp-title-font); }
 
