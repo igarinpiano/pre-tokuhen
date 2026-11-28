@@ -436,6 +436,7 @@ function printRange(view, from, to) {
       const days = grid.querySelectorAll(".wk-date").length;
       grid.style.gridTemplateColumns = `1.6em repeat(${days}, minmax(0, 1fr))`;
     }
+    fitPages(area, 255, 174);
   } else {
     // Days flow in one list and the browser fits as many as the sheet holds, whatever its size
     // or orientation, moving a day that would be cut to the next sheet. Each day carries a small
@@ -468,6 +469,40 @@ function printRange(view, from, to) {
     { once: true },
   );
   window.print();
+}
+
+// A week has to fit on one sheet, but how much it holds depends on the language, the choice of
+// class and division, and the browser. Lay the pages out off screen and shrink any page that
+// would run over. The size (in mm) is what the tightest browser offers: A4 landscape inside the
+// 10mm margins is 277 × 190mm, but Chrome on iPhone lays a page out only about 255mm wide (and
+// scales it up to the paper), which leaves room for about 255 × 179mm. A little is kept spare.
+function fitPages(area, widthMM, heightMM) {
+  const px = 96 / 25.4;
+  const limit = heightMM * px;
+  area.classList.add("is-measuring");
+  // Shrinking a page by z lays it out 1/z times wider and scales it down, so a scale fits when
+  // the page, laid out that much wider, is at most limit / z tall. Measuring widths this way
+  // works the same in every browser, whatever they report for zoomed elements.
+  const heightAt = (page, z) => {
+    page.style.width = `${widthMM / z}mm`;
+    return page.getBoundingClientRect().height;
+  };
+  for (const page of area.querySelectorAll(".print-page")) {
+    let z = 1;
+    if (heightAt(page, 1) > limit) {
+      let lo = 0.4;
+      let hi = 1;
+      for (let i = 0; i < 8; i++) {
+        const mid = (lo + hi) / 2;
+        if (heightAt(page, mid) * mid <= limit) lo = mid;
+        else hi = mid;
+      }
+      z = Math.floor(lo * 1000) / 1000;
+    }
+    page.style.width = "";
+    if (z < 1) page.style.zoom = String(z);
+  }
+  area.classList.remove("is-measuring");
 }
 
 function endPrinting() {
