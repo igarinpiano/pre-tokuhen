@@ -7,8 +7,8 @@
 //
 // COURSE_BASE holds the usual division (講座) cells for each weekday and period; a slot that
 // differs from it lists its own cells, with `chg` marking the ones data/timetable.json marks as
-// changed. Start times come from `bells`. Where a day has none (A特 and P特 days, and 1/7–1/8,
-// whose printed times differ from the usual ones), the times already in the page are kept.
+// changed. Start times come from `bells`. Where a period has none (Thursday afternoons, and
+// 1/7–1/8, whose printed times differ from the usual ones), the times already in the page are kept.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -58,7 +58,8 @@ try {
   /* no times to keep */
 }
 function timeOf(iso, day, period) {
-  const bells = "bells" in day ? day.bells : data.bells[day.type || "normal"];
+  let bells = "bells" in day ? day.bells : data.bells[day.type || "normal"];
+  if (typeof bells === "string") bells = data.bells[bells];
   if (bells?.[period]) return `${bells[period][0].replace(/^0/, "")}〜`;
   return oldTimes.get(`${md(iso)} ${period}`);
 }

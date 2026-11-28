@@ -31,6 +31,12 @@ for (const [id, options] of Object.entries(data.electives ?? {})) {
 
 function checkBells(bells, where) {
   if (bells === null) return;
+  if (typeof bells === "string") {
+    const target = data.bells?.[bells];
+    if (target === undefined) fail(`${where}: "${bells}" is not a set in bells`);
+    else if (typeof target === "string") fail(`${where}: "${bells}" names another set; name a set of times`);
+    return;
+  }
   if (typeof bells !== "object" || Array.isArray(bells)) return fail(`${where}: expected an object or null`);
   for (const [p, range] of Object.entries(bells)) {
     if (!Array.isArray(range) || range.length !== 2 || !range.every((t) => timeRe.test(t))) {

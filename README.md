@@ -100,19 +100,21 @@ Everything the site shows comes from [`data/timetable.json`](data/timetable.json
 - `subjects` — names (`ja`, `en`), optional shorter names for tight spaces (`abbr`, e.g. the timeline's row labels), one- or two-letter labels for timeline cells (`short`), and color group.
 - `electives` — the choices for each elective subject.
 - `events` — all-day events with a note.
-- `bells` — period times for each day type, `null` where they aren't known:
+- `bells` — sets of period times: one per day type (`normal`, `a`, `p`) plus any others days
+  refer to. A set lists the times, names another set, or is `null` where the times aren't known:
 
   ```json
   "bells": {
     "normal": { "1": ["08:40", "09:35"], "2": ["09:45", "10:40"] },
-    "a": null,
+    "thu": { "1": ["08:40", "09:35"] },
+    "a": "normal",
     "p": null
   }
   ```
 
-  A block of two periods runs from the start of the first to the end of the second. A day can
-  set its own `bells` to override its type's (`null` hides the times that day). Times appear in
-  the day view, with a "now" mark.
+  A block of two periods runs from the start of the first to the end of the second; a period
+  missing from the set shows no time. A day can set its own `bells` (a set's name, times, or
+  `null` to hide them) to override its type's. Times appear in the day view, with a "now" mark.
 
 Check the file before committing:
 
