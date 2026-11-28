@@ -907,13 +907,14 @@ html.tl-page-scroll .tl-grid {
 .print-range { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .primary-btn { display: inline-flex; align-items: center; gap: 8px; border: 0; font: inherit; cursor: pointer; }
 
-#print-area { display: none; }
+#print-area { display: none; container: print-area / inline-size; }
 
 /* ---------- Printed pages ----------
    These apply outside @media print too, so printRange can lay the pages out off screen, measure
    them and shrink any that would not fit on one sheet. */
 
 #print-area.is-measuring {
+  container-type: normal; /* no scale applies while pages are measured */
   display: block;
   position: absolute;
   left: -100000px;
