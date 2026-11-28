@@ -927,14 +927,7 @@ html.tl-page-scroll .tl-grid {
    after the last one. */
 .print-page { break-inside: avoid; }
 .print-page + .print-page { break-before: page; }
-/* Each week's scale for wide (landscape) and narrow (portrait) pages, from fitPages in app.js.
-   Landscape pages are at least about 900px wide in every browser, portrait ones at most 720px. */
-@media print and (min-width: 800px) {
-  #print-area .print-page { zoom: var(--fit-wide, 1); }
-}
-@media print and (max-width: 799.98px) {
-  #print-area .print-page { zoom: var(--fit-narrow, 1); }
-}
+/* Each week's scale for the width of the printed page comes from fitPages in app.js. */
 #print-area .view { padding: 0; max-width: none; }
 #print-area .view-head { margin: 0 0 3mm; }
 #print-area .view-title { font-size: 14pt; }

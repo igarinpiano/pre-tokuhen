@@ -456,7 +456,7 @@ function printRange(view, from, to) {
     }
   }
   // Week view in landscape. Printouts are always on white (see the print styles).
-  $("print-page-style").textContent = `@page { size: A4 ${view === "week" ? "landscape" : "portrait"}; margin: 10mm; }`;
+  $("print-page-style").textContent = `@page { size: A4 ${view === "week" ? "landscape" : "portrait"}; margin: 10mm; }\n${view === "week" ? printFitCSS() : ""}`;
   document.documentElement.classList.add("printing");
   // iPhone Safari can report the print as finished before it has drawn the preview, so the
   // printout is only cleared once the user is back on the page and touches it (or prints again).
@@ -478,17 +478,29 @@ function printRange(view, from, to) {
 // for a page, in CSS mm, is about:
 //
 //                         landscape     portrait
-//   Safari (iPhone)       240 × 156     163 × 238
-//   Chrome (iPhone)       254 × 173     178 × 249
 //   desktop, 10mm margin  277 × 190     190 × 277
+//   Chrome (iPhone)       254 × 173     178 × 249
+//   Safari (iPhone)       240 × 156     163 × 238
 //
-// So each page is laid out off screen in the tightest box of each shape (with a little spare),
-// and the scale that fits is stored in --fit-wide and --fit-narrow. The print styles apply one
-// or the other by the width of the printed page (see "Printed pages" in style.css).
+// Each set is a different page width, and the print styles can see the page width (but not,
+// reliably, its height), so each page gets one scale per row of boxes below, and the printed
+// page width picks which applies: min/max are page widths in CSS px, width × height the box
+// (in mm, a little under the measured space) the page must fit at that width.
 const PRINT_BOXES = [
-  { prop: "--fit-wide", width: 240, height: 152 },
-  { prop: "--fit-narrow", width: 163, height: 232 },
+  { min: 1040, max: Infinity, width: 275, height: 186 }, // desktop, landscape
+  { min: 950, max: 1040, width: 251, height: 169 }, // Chrome on iPhone, landscape
+  { min: 800, max: 950, width: 235, height: 152 }, // Safari on iPhone, landscape
+  { min: 712, max: 800, width: 188, height: 272 }, // desktop, portrait
+  { min: 668, max: 712, width: 177, height: 244 }, // Chrome on iPhone, portrait
+  { min: 0, max: 668, width: 161, height: 232 }, // Safari on iPhone, portrait
 ];
+
+// Applies each page's scale for the width of the page it is printed on.
+const printFitCSS = () =>
+  PRINT_BOXES.map((b, i) => {
+    const range = [b.min > 0 && `(min-width: ${b.min}px)`, b.max < Infinity && `(max-width: ${b.max - 0.02}px)`].filter(Boolean);
+    return `@media print and ${range.join(" and ")} { #print-area .print-page { zoom: var(--fit-${i}, 1); } }`;
+  }).join("\n");
 
 function fitPages(area) {
   const px = 96 / 25.4;
@@ -501,20 +513,20 @@ function fitPages(area) {
     return page.getBoundingClientRect().height;
   };
   for (const page of area.querySelectorAll(".print-page")) {
-    for (const box of PRINT_BOXES) {
+    for (const [i, box] of PRINT_BOXES.entries()) {
       const limit = box.height * px;
       let z = 1;
       if (heightAt(page, box.width, 1) > limit) {
         let lo = 0.3;
         let hi = 1;
-        for (let i = 0; i < 9; i++) {
+        for (let step = 0; step < 8; step++) {
           const mid = (lo + hi) / 2;
           if (heightAt(page, box.width, mid) * mid <= limit) lo = mid;
           else hi = mid;
         }
         z = Math.floor(lo * 1000) / 1000;
       }
-      page.style.setProperty(box.prop, String(z));
+      page.style.setProperty(`--fit-${i}`, String(z));
     }
     page.style.width = "";
   }
