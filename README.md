@@ -96,10 +96,11 @@ Everything the site shows comes from [`data/timetable.json`](data/timetable.json
   - `cells` — subject id for each class or division.
   - `changed` — cells that differ from the usual timetable (shown with a mark).
   - `type` — `"a"` for 午前特 (AM-toku) days, `"p"` for 午後特 (PM-toku) days.
+  - `bells` — this day's own period times, overriding `bells` for its type (see below).
 - `subjects` — names (`ja`, `en`), optional shorter names for tight spaces (`abbr`, e.g. the timeline's row labels), one- or two-letter labels for timeline cells (`short`), and color group.
 - `electives` — the choices for each elective subject.
 - `events` — all-day events with a note.
-- `bells` — period times. `null` until published; then, for example:
+- `bells` — period times for each day type, `null` where they aren't known:
 
   ```json
   "bells": {
@@ -109,7 +110,9 @@ Everything the site shows comes from [`data/timetable.json`](data/timetable.json
   }
   ```
 
-  Times appear in the day view (with a "now" mark) as soon as they are filled in.
+  A block of two periods runs from the start of the first to the end of the second. A day can
+  set its own `bells` to override its type's (`null` hides the times that day). Times appear in
+  the day view, with a "now" mark.
 
 Check the file before committing:
 
@@ -152,8 +155,8 @@ its `dat.js`. Whenever `data/timetable.json` changes on `main` (or from **Action
 to legrs/pre_tokuhen → Run workflow**), [`.github/workflows/legrs.yml`](.github/workflows/legrs.yml):
 
 1. rewrites the timetable in `comparison/個人時間割表.html` with `scripts/export-comparison.mjs` and
-   commits it to `main` (only the data changes; the page and its 1/7–1/8 start times stay until
-   `bells` is filled in),
+   commits it to `main` (only the data and start times change; days without `bells` keep the
+   times already in the page),
 2. writes the data in his format with `scripts/export-legrs.mjs`,
 3. commits it as `dat.js` to the fork [igarinpiano/pre_tokuhen](https://github.com/igarinpiano/pre_tokuhen)
    (branch `claude/dreamy-keller-6czn0m`, set by `FORK_BRANCH`), kept up to date with his `master`,
