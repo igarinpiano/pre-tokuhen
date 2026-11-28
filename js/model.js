@@ -157,9 +157,13 @@ export class Model {
   }
 
   // [start, end] for the given periods, or null when bell times are not published yet.
+  // A day can override its type's times with its own "bells" (null: times not known yet).
+  // Either may name another set in data.bells instead of listing the times.
   times(date, periods) {
     const d = this.days[date];
-    const bells = this.data.bells && this.data.bells[(d && d.type) || "normal"];
+    const all = this.data.bells || {};
+    let bells = d && "bells" in d ? d.bells : all[(d && d.type) || "normal"];
+    if (typeof bells === "string") bells = all[bells];
     if (!bells) return null;
     const a = bells[String(periods[0])];
     const b = bells[String(periods[periods.length - 1])];

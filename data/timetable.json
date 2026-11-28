@@ -3,7 +3,7 @@
     "ja": "前期特編 時間割",
     "en": "Tokuhen Timetable"
   },
-  "updated": "2026-11-23",
+  "updated": "2026-11-28",
   "term": {
     "start": "2026-11-30",
     "end": "2027-01-15"
@@ -38,9 +38,10 @@
     }
   },
   "bells": {
-    "normal": null,
-    "a": null,
-    "p": null
+    "normal": {"1": ["08:40", "09:35"], "2": ["09:45", "10:40"], "3": ["10:50", "11:45"], "4": ["12:40", "13:35"], "5": ["13:45", "14:40"], "6": ["14:50", "15:45"]},
+    "thu": {"1": ["08:40", "09:35"], "2": ["09:45", "10:40"], "3": ["10:50", "11:45"], "4": ["12:25", "13:20"], "5": ["13:30", "14:25"], "6": ["14:35", "15:30"]},
+    "a": "normal",
+    "p": "normal"
   },
   "events": {
     "kpack": {
@@ -267,6 +268,7 @@
       ]
     },
     "2026-12-03": {
+      "bells": "thu",
       "slots": [
         {"periods": [1], "by": "division", "cells": {"a": "jishu", "b": "soc-bckl", "c": "soc-bckl", "k": "soc-bckl", "l": "soc-bckl", "m": "phys", "n": "chem", "o": "phys"}},
         {"periods": [2, 3], "by": "class", "cells": {"1": "en", "2": "en", "3": "en", "4": "m2", "5": "m2", "6": "m1", "7": "ja", "8": "ja"}},
@@ -310,6 +312,7 @@
       ]
     },
     "2026-12-10": {
+      "bells": "thu",
       "slots": [
         {"periods": [1], "by": "division", "cells": {"a": "jishu", "b": "soc-bckl", "c": "soc-bckl", "k": "soc-bckl", "l": "soc-bckl", "m": "phys", "n": "chem", "o": "phys"}},
         {"periods": [2, 3], "by": "class", "cells": {"1": "m1", "2": "m1", "3": "m1", "4": "ja", "5": "ja", "6": "en", "7": "en", "8": "en"}},
@@ -352,6 +355,7 @@
       ]
     },
     "2026-12-17": {
+      "bells": "thu",
       "slots": [
         {"periods": [1], "by": "division", "cells": {"a": "jishu", "b": "soc-bckl", "c": "soc-bckl", "k": "soc-bckl", "l": "soc-bckl", "m": "phys", "n": "chem", "o": "phys"}},
         {"periods": [2, 3], "by": "class", "cells": {"1": "m2", "2": "ja", "3": "ja", "4": "en", "5": "en", "6": "en", "7": "m2", "8": "m2"}},
@@ -396,6 +400,7 @@
     },
     "2026-12-24": {
       "type": "a",
+      "bells": "thu",
       "slots": [
         {"periods": [1, 2], "by": "class", "cells": {"1": "en", "2": "en", "3": "en", "4": "m1", "5": "m1", "6": "m1", "7": "ja", "8": "ja"}},
         {"periods": [3], "by": "class", "cells": {"1": "lhr", "2": "lhr", "3": "lhr", "4": "lhr", "5": "lhr", "6": "lhr", "7": "lhr", "8": "lhr"}},
@@ -419,6 +424,7 @@
       "event": "kpack"
     },
     "2027-01-07": {
+      "bells": null,
       "slots": [
         {"periods": [1], "by": "division", "cells": {"a": "jishu", "b": "soc-bckl", "c": "soc-bckl", "k": "soc-bckl", "l": "soc-bckl", "m": "phys", "n": "chem", "o": "phys"}},
         {"periods": [2, 3], "by": "class", "cells": {"1": "en", "2": "en", "3": "en", "4": "m2", "5": "m2", "6": "m2", "7": "ja", "8": "ja"}},
@@ -427,6 +433,7 @@
       ]
     },
     "2027-01-08": {
+      "bells": null,
       "slots": [
         {"periods": [1], "by": "division", "cells": {"a": "soc-abn", "b": "soc-abn", "c": "info", "k": "info", "l": "phys", "m": "info", "n": "soc-abn", "o": "chem"}},
         {"periods": [2], "by": "division", "cells": {"a": "info", "b": "info", "c": "jishu", "k": "phys", "l": "info", "m": "geo", "n": "chem", "o": "geo-pol"}},
@@ -453,6 +460,7 @@
       ]
     },
     "2027-01-14": {
+      "bells": "thu",
       "slots": [
         {"periods": [1], "by": "division", "cells": {"a": "jishu", "b": "soc-bckl", "c": "soc-bckl", "k": "soc-bckl", "l": "soc-bckl", "m": "phys", "n": "chem", "o": "phys"}},
         {"periods": [2, 3], "by": "class", "cells": {"1": "en", "2": "en", "3": "en", "4": "m2", "5": "m2", "6": "m2", "7": "ja", "8": "ja"}},

@@ -29,14 +29,22 @@ for (const [id, options] of Object.entries(data.electives ?? {})) {
   for (const o of options) if (!subjects[o]) fail(`electives.${id}: option "${o}" is not a subject`);
 }
 
-for (const [type, bells] of Object.entries(data.bells ?? {})) {
-  if (bells === null) continue;
+function checkBells(bells, where) {
+  if (bells === null) return;
+  if (typeof bells === "string") {
+    const target = data.bells?.[bells];
+    if (target === undefined) fail(`${where}: "${bells}" is not a set in bells`);
+    else if (typeof target === "string") fail(`${where}: "${bells}" names another set; name a set of times`);
+    return;
+  }
+  if (typeof bells !== "object" || Array.isArray(bells)) return fail(`${where}: expected an object or null`);
   for (const [p, range] of Object.entries(bells)) {
     if (!Array.isArray(range) || range.length !== 2 || !range.every((t) => timeRe.test(t))) {
-      fail(`bells.${type}.${p}: expected ["HH:MM", "HH:MM"]`);
+      fail(`${where}.${p}: expected ["HH:MM", "HH:MM"]`);
     }
   }
 }
+for (const [type, bells] of Object.entries(data.bells ?? {})) checkBells(bells, `bells.${type}`);
 
 let prev = "";
 for (const [date, day] of Object.entries(data.days ?? {})) {
@@ -50,6 +58,7 @@ for (const [date, day] of Object.entries(data.days ?? {})) {
     continue;
   }
   if (day.type !== undefined && !dayTypes[day.type]) fail(`${where}: unknown day type "${day.type}"`);
+  if (day.bells !== undefined) checkBells(day.bells, `${where}.bells`);
   if (!Array.isArray(day.slots) || day.slots.length === 0) {
     fail(`${where}: needs "slots" or "event"`);
     continue;

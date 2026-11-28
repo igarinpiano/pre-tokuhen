@@ -51,6 +51,99 @@ function eventCard(ev, compact = false) {
   </div>`;
 }
 
+// Start and end of a lesson, in the top-left and bottom-left corners of its box.
+const slotTimes = (times) =>
+  times
+    ? { start: `<span class="slot-time is-start">${esc(times[0])}</span>`, end: `<span class="slot-time is-end">${esc(times[1])}</span>` }
+    : { start: "", end: "" };
+const timeAttrs = (date, times) => (times ? ` data-date="${date}" data-s="${times[0]}" data-e="${times[1]}"` : "");
+
+const toMin = (hhmm) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/* ---------------- Now line ---------------- */
+
+// A red line at the current time on today's lessons. It moves through each lesson as the
+// lesson goes on and waits in the space between lessons during breaks, so it is somewhere
+// on the day from midnight to midnight. `measure` returns the lessons in container pixels:
+// { segs: [{ s, e, a, b }] (minutes; start and end edge along the axis), from, size }.
+function nowLine(container, axis, measure) {
+  const line = document.createElement("div");
+  line.className = `now-line now-${axis}`;
+  line.setAttribute("aria-hidden", "true");
+  line.hidden = true;
+  container.append(line);
+
+  const update = () => {
+    const m = measure();
+    if (!m || !m.segs.length) {
+      line.hidden = true;
+      return;
+    }
+    const segs = m.segs.sort((x, y) => x.s - y.s);
+    const n = new Date();
+    const t = n.getHours() * 60 + n.getMinutes() + n.getSeconds() / 60;
+    // Half the usual space between lessons, for the line's place before and after the day.
+    const gaps = segs.slice(1).map((g, i) => g.a - segs[i].b).filter((g) => g > 0);
+    const half = (gaps.length ? Math.min(...gaps) : 6) / 2;
+    let pos = segs[segs.length - 1].b + half;
+    if (t < segs[0].s) pos = segs[0].a - half;
+    else {
+      for (let i = 0; i < segs.length; i++) {
+        const g = segs[i];
+        if (t < g.e) {
+          pos = t < g.s ? (segs[i - 1].b + g.a) / 2 : g.a + ((t - g.s) / (g.e - g.s)) * (g.b - g.a);
+          break;
+        }
+      }
+    }
+    line.hidden = false;
+    if (axis === "y") {
+      line.style.transform = `translateY(${pos}px)`;
+      line.style.left = `${m.from}px`;
+      line.style.width = `${m.size}px`;
+    } else {
+      line.style.transform = `translateX(${pos}px)`;
+      line.style.top = `${m.from}px`;
+      line.style.height = `${m.size}px`;
+    }
+    // Glide from one place to the next, but not from the corner on first showing.
+    if (!line.classList.contains("is-placed")) requestAnimationFrame(() => line.classList.add("is-placed"));
+  };
+
+  const ro = new ResizeObserver(update);
+  ro.observe(container);
+  update();
+  return {
+    update,
+    destroy() {
+      ro.disconnect();
+      line.remove();
+    },
+  };
+}
+
+// Edges of an element along an axis, relative to the container.
+function edges(el, base, axis) {
+  const r = el.getBoundingClientRect();
+  return axis === "y" ? [r.top - base.top, r.bottom - base.top] : [r.left - base.left, r.right - base.left];
+}
+
+// Lessons marked with data-s/data-e (week cells, day slots) as now-line segments.
+function markedSegments(container, selector) {
+  const els = [...container.querySelectorAll(selector)];
+  if (!els.length) return null;
+  const base = container.getBoundingClientRect();
+  const segs = els.map((el) => {
+    const [a, b] = edges(el, base, "y");
+    return { s: toMin(el.dataset.s), e: toMin(el.dataset.e), a, b };
+  });
+  const [from, to] = edges(els[0], base, "x");
+  return { segs, from, size: to - from };
+}
+
 /* ---------------- Timeline ---------------- */
 
 export function renderTimeline(root, ctx) {
@@ -93,6 +186,8 @@ export function renderTimeline(root, ctx) {
     }
   }
   const lastRow = rows.length + 3;
+  let todayBlock = -1; // index of today's block, for the now line
+  let todaySlots = [];
   const rowIndex = Object.fromEntries(rows.map((id, i) => [id, i + 3]));
 
   const parts = [];
@@ -129,6 +224,10 @@ export function renderTimeline(root, ctx) {
         <span>${esc(ev[lang])}</span></div>`);
       return;
     }
+    if (isToday && !ctx.noNow) {
+      todayBlock = bi;
+      todaySlots = model.day(d).slots.map((sl) => ({ periods: sl.periods, times: model.times(d, sl.periods) })).filter((x) => x.times);
+    }
     for (let p = 1; p <= 6; p++) {
       parts.push(`<div class="tl-period${p === 1 ? " is-first" : ""}${isToday ? " is-today" : ""}" data-day="${bi}" style="grid-row:2;grid-column:${b.col + p - 1}">${p}</div>`);
     }
@@ -159,6 +258,25 @@ export function renderTimeline(root, ctx) {
     <style class="tl-hover-style"></style>`;
 
   const scroller = root.querySelector(".tl-scroll");
+  const grid = root.querySelector(".tl-grid");
+  // Today's lessons run along the period columns; the line spans the subject rows.
+  const now =
+    todaySlots.length > 0
+      ? nowLine(grid, "x", () => {
+          const base = grid.getBoundingClientRect();
+          const heads = [...grid.querySelectorAll(`.tl-period[data-day="${todayBlock}"]`)];
+          const bg = grid.querySelector(`.tl-bg[data-day="${todayBlock}"]`);
+          if (heads.length !== 6 || !bg) return null;
+          const segs = todaySlots.map(({ periods, times }) => ({
+            s: toMin(times[0]),
+            e: toMin(times[1]),
+            a: edges(heads[periods[0] - 1], base, "x")[0],
+            b: edges(heads[periods[periods.length - 1] - 1], base, "x")[1],
+          }));
+          const [from, to] = edges(bg, base, "y");
+          return { segs, from, size: to - from };
+        })
+      : null;
   const hoverStyle = root.querySelector(".tl-hover-style");
   const headers = [...root.querySelectorAll(".tl-date")];
   let hovered = null;
@@ -262,7 +380,9 @@ export function renderTimeline(root, ctx) {
     mark(date) {
       headers.forEach((h) => h.classList.toggle("is-selected", h.dataset.date === date));
     },
+    now,
     destroy() {
+      now?.destroy();
       ro.disconnect();
       scrollTarget.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
@@ -323,13 +443,16 @@ export function renderWeek(root, ctx) {
     for (const slot of model.day(d).slots) {
       const r = model.resolve(slot, sel);
       const rows = `${slot.periods[0] + 1}/${slot.periods[slot.periods.length - 1] + 2}`;
+      const times = model.times(d, slot.periods);
+      const tm = slotTimes(times);
+      const attrs = `style="grid-row:${rows};grid-column:${c}"${timeAttrs(d, times)}`;
       if (r.single) {
         const item = r.items[0];
         const l = model.label(item.subject, sel);
-        parts.push(`<div class="wk-cell g-${l.group}${item.changed ? " is-changed" : ""}${past}" style="grid-row:${rows};grid-column:${c}">
-          ${subjectBlock(model, item, sel, { showRoom: false })}</div>`);
+        parts.push(`<div class="wk-cell g-${l.group}${item.changed ? " is-changed" : ""}${past}" ${attrs}>
+          ${tm.start}${subjectBlock(model, item, sel, { showRoom: false })}${tm.end}</div>`);
       } else {
-        parts.push(`<div class="wk-cell is-multi${past}" style="grid-row:${rows};grid-column:${c}">${groupedList(model, r, slot.by, sel)}</div>`);
+        parts.push(`<div class="wk-cell is-multi${past}" ${attrs}>${tm.start}${groupedList(model, r, slot.by, sel)}${tm.end}</div>`);
       }
     }
   });
@@ -355,23 +478,17 @@ export function renderWeek(root, ctx) {
     if (b) ctx.onSelect(model.stepWeek(date, Number(b.dataset.step)));
   });
   root.querySelector("[data-print]").addEventListener("click", () => ctx.onPrint?.());
-  root.querySelector(".wk-grid").addEventListener("click", (e) => {
+  const grid = root.querySelector(".wk-grid");
+  grid.addEventListener("click", (e) => {
     const h = e.target.closest(".wk-date");
     if (h) ctx.onOpenDay(h.dataset.date);
   });
-  return { range: [days[0], days[days.length - 1]] };
+  // The now line runs down today's column only.
+  const now = !ctx.noNow && days.includes(today) ? nowLine(grid, "y", () => markedSegments(grid, `.wk-cell[data-date="${today}"]`)) : null;
+  return { range: [days[0], days[days.length - 1]], now };
 }
 
 /* ---------------- Day ---------------- */
-
-function nowMinutes() {
-  const n = new Date();
-  return n.getHours() * 60 + n.getMinutes();
-}
-const toMin = (hhmm) => {
-  const [h, m] = hhmm.split(":").map(Number);
-  return h * 60 + m;
-};
 
 export function renderDay(root, ctx) {
   const { model, sel, date } = ctx;
@@ -388,25 +505,22 @@ export function renderDay(root, ctx) {
     body = `<div class="empty-state"><p>${esc(t.noClasses)}</p>
       ${next > date ? `<button type="button" class="text-btn" data-go="${next}">${esc(t.nextSchoolDay)}: ${esc(formatMedium(next))}</button>` : ""}</div>`;
   } else {
-    const now = nowMinutes();
     body = `<ol class="day-list">${entry.slots
       .map((slot) => {
         const r = model.resolve(slot, sel);
         const times = model.times(date, slot.periods);
-        const live = isToday && times && now >= toMin(times[0]) && now < toMin(times[1]);
+        const tm = slotTimes(times);
         const pl = periodLabel(slot.periods);
-        const head = `<div class="day-period">
-            <span class="day-period-num">${esc(pl)}</span>
-            ${times ? `<span class="day-time">${esc(times[0])}–${esc(times[1])}</span>` : ""}
-            ${live ? `<span class="day-now">${esc(t.now)}</span>` : ""}
-          </div>`;
+        const label = times ? `${t.period(pl)} ${times[0]}–${times[1]}` : t.period(pl);
+        const head = `<div class="day-side">${tm.start}<div class="day-period"><span class="day-period-num">${esc(pl)}</span></div>${tm.end}</div>`;
+        const attrs = `aria-label="${esc(label)}"${timeAttrs(date, times)}`;
         if (r.single) {
           const item = r.items[0];
           const l = model.label(item.subject, sel);
-          return `<li class="day-slot g-${l.group}${item.changed ? " is-changed" : ""}${live ? " is-live" : ""}${slot.periods.length > 1 ? " is-double" : ""}"
-            aria-label="${esc(t.period(pl))}">${head}<div class="day-subject">${subjectBlock(model, item, sel)}</div></li>`;
+          return `<li class="day-slot g-${l.group}${item.changed ? " is-changed" : ""}${slot.periods.length > 1 ? " is-double" : ""}"
+            ${attrs}>${head}<div class="day-subject">${subjectBlock(model, item, sel)}</div></li>`;
         }
-        return `<li class="day-slot is-multi${live ? " is-live" : ""}${slot.periods.length > 1 ? " is-double" : ""}" aria-label="${esc(t.period(pl))}">
+        return `<li class="day-slot is-multi${slot.periods.length > 1 ? " is-double" : ""}" ${attrs}>
           ${head}<div class="day-subject">${groupedList(model, r, slot.by, sel)}</div></li>`;
       })
       .join("")}</ol>`;
@@ -431,7 +545,9 @@ export function renderDay(root, ctx) {
   });
   root.querySelector("[data-go]")?.addEventListener("click", (e) => ctx.onSelect(e.currentTarget.dataset.go));
   root.querySelector("[data-print]").addEventListener("click", () => ctx.onPrint?.());
-  return { range: [date, date] };
+  const list = root.querySelector(".day-list");
+  const now = isToday && list && !ctx.noNow ? nowLine(list, "y", () => markedSegments(list, ".day-slot[data-s]")) : null;
+  return { range: [date, date], now };
 }
 
 export { weekday };

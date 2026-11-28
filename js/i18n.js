@@ -68,7 +68,6 @@ const STRINGS = {
     close: "閉じる",
     weekOf: (label) => `${label}の週`,
     startsAt: (t) => `${t}〜`,
-    now: "現在",
     sourceNote: "第6週の網掛け部分は「変更」として表示しています。",
     // XP theme (?theme=xp)
     xpMenuFile: "ファイル",
@@ -171,7 +170,6 @@ const STRINGS = {
     close: "Close",
     weekOf: (label) => `Week of ${label}`,
     startsAt: (t) => `from ${t}`,
-    now: "Now",
     sourceNote: "Shaded cells in the final week are marked as changed.",
     // XP theme (?theme=xp)
     xpMenuFile: "File",

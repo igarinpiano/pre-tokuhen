@@ -441,6 +441,46 @@ button.cal-day:hover { background: var(--surface); }
 }
 /* Stripes are drawn in opaque colours (the cell's own --fill), never with transparent stops:
    iPhone Safari prints transparent gradient stops as black, which blacked out changed cells. */
+/* Start and end time in the top-left and bottom-left corners of a lesson's box. */
+.slot-time {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: color-mix(in srgb, currentColor 64%, transparent);
+}
+.slot-time.is-end { margin-top: auto; padding-top: 3px; }
+
+/* The current time: a red line across today's lessons (see nowLine in views.js). A thin ring
+   in the page colour keeps it readable over any subject colour. */
+.now-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--today);
+  box-shadow: 0 0 0 1px var(--bg);
+  border-radius: 2px;
+}
+.now-line[hidden] { display: none; }
+.now-line.is-placed { transition: transform 0.8s ease; }
+.now-line::before {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--today);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.now-y { height: 2px; margin-top: -1px; }
+.now-y::before { left: -5px; top: -3.5px; }
+.now-x { width: 2px; margin-left: -1px; }
+.now-x::before { top: -5px; left: -3.5px; }
+
 .is-changed { background-image: repeating-linear-gradient(135deg, var(--fill) 0 6px, color-mix(in srgb, currentColor 9%, var(--fill)) 6px 8px); }
 
 /* Timeline */
@@ -578,6 +618,7 @@ html.tl-page-scroll .tl-grid {
 /* Week */
 .wk-scroll { overflow-x: auto; padding: 4px; margin: -4px; }
 .wk-grid {
+  position: relative;
   display: grid;
   grid-template-rows: auto repeat(6, minmax(58px, auto));
   gap: 4px;
@@ -638,7 +679,7 @@ html.tl-page-scroll .tl-grid {
 .groups li.is-changed { background-image: none; }
 
 /* Day */
-.day-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 680px; }
+.day-list { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-width: 680px; }
 .day-slot {
   display: grid;
   grid-template-columns: 72px 1fr;
@@ -652,11 +693,10 @@ html.tl-page-scroll .tl-grid {
 }
 .day-slot.is-double { min-height: 118px; }
 .day-slot.is-multi { background: var(--surface); color: var(--ink); }
-.day-slot.is-live { outline: 2px solid var(--today); outline-offset: 2px; }
-.day-period { display: flex; flex-direction: column; gap: 2px; }
+.day-side { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.day-side .slot-time { font-size: 12px; }
+.day-side .slot-time.is-start + .day-period { margin-top: 2px; }
 .day-period-num { font-size: 22px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.day-time { font-size: 12px; color: color-mix(in srgb, currentColor 70%, transparent); font-variant-numeric: tabular-nums; }
-.day-now { font-size: 11px; font-weight: 700; color: var(--today); }
 .day-subject { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; justify-content: center; min-width: 0; }
 .day-subject .subj-name { font-size: 19px; line-height: 1.3; }
 .day-subject .subj-detail { font-size: 13.5px; }
@@ -821,6 +861,7 @@ html.tl-page-scroll .tl-grid {
   .wk-cell .subj-detail { font-size: 10.5px; }
   .wk-cell.is-multi { padding: 4px 5px; }
   .wk-cell .groups { font-size: 10.5px; }
+  .wk-cell .slot-time { font-size: 9.5px; letter-spacing: 0; }
   .wk-cell .groups li { grid-template-columns: 1fr; gap: 0; }
   .wk-cell .group-subj { border-left-width: 2px; padding-left: 4px; }
   .wk-date { font-size: 11.5px; padding: 4px 2px; }
@@ -829,7 +870,7 @@ html.tl-page-scroll .tl-grid {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tick::after, .scrub-range { transition: none; }
+  .tick::after, .scrub-range, .now-line.is-placed { transition: none; }
 }
 
 /* ---------- Phones: the date strip sits at the bottom of the screen ---------- */
@@ -911,6 +952,8 @@ html.tl-page-scroll .tl-grid {
   #print-area .wk-cell { padding: 1.5mm 2mm; break-inside: avoid; }
   #print-area .wk-cell .subj-name { font-size: 9.5pt; }
   #print-area .wk-cell .subj-detail, #print-area .groups { font-size: 7.5pt; }
+  #print-area .slot-time { font-size: 6.5pt; }
+  .now-line { display: none !important; }
   /* Weeks listing every class and division: entries flow side by side so a week fits a sheet. */
   #print-area .wk-cell.is-multi { padding: 1mm 1.5mm; }
   #print-area .wk-cell.is-multi .groups { display: flex; flex-wrap: wrap; gap: 0.4mm 2.5mm; font-size: 6.5pt; line-height: 1.3; }

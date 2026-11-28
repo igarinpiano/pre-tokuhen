@@ -125,18 +125,56 @@ async function boot() {
       return;
     }
   }
-  // A page left open overnight (or a Home Screen app resumed the next morning) jumps to the new day.
-  let shownToday = todayISO();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     if (Date.now() - lastCheck > 5 * 60 * 1000) checkForUpdate();
-    if (model && todayISO() !== shownToday) {
-      shownToday = todayISO();
-      state.date = defaultDate();
-      build();
-    }
+    tick();
   });
+  startClock();
   if (!navigator.onLine && cached) showBanner(t.offline);
+}
+
+/* ---------- Clock: the now line and the change of day ---------- */
+
+// The now line moves every 15 seconds, and once more right at midnight, when "today" moves on:
+// the views are drawn again (today's marks, greyed-out past days, the line on the new day), and
+// if the selected date was the one picked for the old day, the new day's is picked instead.
+// A page left open overnight, or a Home Screen app resumed the next morning, catches up the
+// same way the moment it is visible again.
+let shownToday = "";
+let shownDefault = "";
+let midnightTimer = 0;
+
+function tick() {
+  if (!model) return;
+  if (todayISO() !== shownToday) {
+    const followToday = state.date === shownDefault;
+    noteToday();
+    if (followToday) state.date = shownDefault;
+    build();
+    return;
+  }
+  viewNow()?.update();
+}
+
+function noteToday() {
+  shownToday = todayISO();
+  shownDefault = model ? defaultDate() : "";
+}
+
+function startClock() {
+  noteToday();
+  setInterval(tick, 15 * 1000);
+  const armMidnight = () => {
+    clearTimeout(midnightTimer);
+    const n = new Date();
+    const next = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+    midnightTimer = setTimeout(() => {
+      tick();
+      armMidnight();
+    }, next - n + 50);
+  };
+  armMidnight();
 }
 
 /* ---------- Selection and URL ---------- */
@@ -372,7 +410,7 @@ function printRange(view, from, to) {
   endPrinting();
   const area = $("print-area");
   const noop = () => {};
-  const ctxFor = (date) => ({ model, sel: state.sel, date, onSelect: noop, onOpenDay: noop, onPrint: noop });
+  const ctxFor = (date) => ({ model, sel: state.sel, date, noNow: true, onSelect: noop, onOpenDay: noop, onPrint: noop });
   // Every printed page is built here, with its own header, so pages never depend on where the
   // browser would break a long flow of content.
   const newPage = (cls) => {
@@ -585,10 +623,15 @@ function openDay(date) {
   setDate(date);
 }
 
+let dayNow = null; // the week or day view's now line (the timeline keeps its own)
+const viewNow = () => timeline?.now || dayNow;
+
 function renderView() {
   const root = $("view");
   timeline?.destroy();
   timeline = null;
+  dayNow?.destroy();
+  dayNow = null;
   root.className = `view view-${state.view}`;
   const ctx = {
     model,
@@ -617,10 +660,12 @@ function renderView() {
     if (state.sel.class && state.sel.division) timeline.scrollTo(state.date);
     else scrubber.setRange(state.date, state.date, state.date);
   } else if (state.view === "week") {
-    const { range } = renderWeek(root, ctx);
+    const { range, now } = renderWeek(root, ctx);
+    dayNow = now;
     scrubber.setRange(range[0], range[1], state.date);
   } else {
-    const { range } = renderDay(root, ctx);
+    const { range, now } = renderDay(root, ctx);
+    dayNow = now;
     scrubber.setRange(range[0], range[1], state.date);
   }
   xpUI?.update();

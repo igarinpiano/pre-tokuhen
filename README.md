@@ -18,6 +18,10 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
   arrow keys once focused. Add `vimium=1` to the address to make the timeline scroll the page
   sideways, so Vimium's `h` / `l` move it.
 - Days that have passed are greyed out.
+- Each lesson in the week and day views shows its start time in the top-left corner and its end
+  time in the bottom-left. A red line marks the current time on today: it moves down through
+  the lessons in the week (today's column only) and day views, and across in the timeline. During
+  breaks it waits between two lessons, and at midnight it moves on to the new day.
 - The week and day views have a print button: choose a range, and it prints one week per
   landscape page or the days back to back, on white, with your class and division in the header.
 - Follows light and dark mode.
@@ -96,20 +100,25 @@ Everything the site shows comes from [`data/timetable.json`](data/timetable.json
   - `cells` — subject id for each class or division.
   - `changed` — cells that differ from the usual timetable (shown with a mark).
   - `type` — `"a"` for 午前特 (AM-toku) days, `"p"` for 午後特 (PM-toku) days.
+  - `bells` — this day's own period times, overriding `bells` for its type (see below).
 - `subjects` — names (`ja`, `en`), optional shorter names for tight spaces (`abbr`, e.g. the timeline's row labels), one- or two-letter labels for timeline cells (`short`), and color group.
 - `electives` — the choices for each elective subject.
 - `events` — all-day events with a note.
-- `bells` — period times. `null` until published; then, for example:
+- `bells` — sets of period times: one per day type (`normal`, `a`, `p`) plus any others days
+  refer to. A set lists the times, names another set, or is `null` where the times aren't known:
 
   ```json
   "bells": {
     "normal": { "1": ["08:40", "09:35"], "2": ["09:45", "10:40"] },
-    "a": null,
+    "thu": { "1": ["08:40", "09:35"] },
+    "a": "normal",
     "p": null
   }
   ```
 
-  Times appear in the day view (with a "now" mark) as soon as they are filled in.
+  A block of two periods runs from the start of the first to the end of the second; a period
+  missing from the set shows no time. A day can set its own `bells` (a set's name, times, or
+  `null` to hide them) to override its type's. Times appear in the week and day views, and drive the red line for the current time.
 
 Check the file before committing:
 
@@ -152,8 +161,8 @@ its `dat.js`. Whenever `data/timetable.json` changes on `main` (or from **Action
 to legrs/pre_tokuhen → Run workflow**), [`.github/workflows/legrs.yml`](.github/workflows/legrs.yml):
 
 1. rewrites the timetable in `comparison/個人時間割表.html` with `scripts/export-comparison.mjs` and
-   commits it to `main` (only the data changes; the page and its 1/7–1/8 start times stay until
-   `bells` is filled in),
+   commits it to `main` (only the data and start times change; days without `bells` keep the
+   times already in the page),
 2. writes the data in his format with `scripts/export-legrs.mjs`,
 3. commits it as `dat.js` to the fork [igarinpiano/pre_tokuhen](https://github.com/igarinpiano/pre_tokuhen)
    (branch `claude/dreamy-keller-6czn0m`, set by `FORK_BRANCH`), kept up to date with his `master`,
