@@ -712,7 +712,8 @@ function setDate(date, { scroll = true } = {}) {
   updateReport();
   if (state.view === "timeline" && timeline) {
     timeline.mark(date);
-    if (scroll) timeline.scrollTo(date, true);
+    if (timeline.empty) scrubber.setRange(date, date, date);
+    else if (scroll) timeline.scrollTo(date, true);
     xpUI?.update();
   } else {
     renderView();
@@ -759,7 +760,7 @@ function renderView() {
   };
   if (state.view === "timeline") {
     timeline = renderTimeline(root, ctx);
-    timeline.mark?.(state.date);
+    timeline.mark(state.date);
     if (state.sel.class && state.sel.division) timeline.scrollTo(state.date);
     else scrubber.setRange(state.date, state.date, state.date);
   } else if (state.view === "week") {
