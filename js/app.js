@@ -106,7 +106,8 @@ function applyData(text, keepPosition = false) {
   store.set("tt:data", text);
   store.set("tt:hash", hash(text));
   model = new Model(JSON.parse(text));
-  if (!keepPosition || !state.date) state.date = defaultDate();
+  // Updated data may cover fewer days; keep the date inside the term.
+  if (!keepPosition || !state.date || state.date < model.first || state.date > model.last) state.date = defaultDate();
   build();
 }
 
@@ -260,7 +261,8 @@ function selSummary() {
 function writeURL() {
   const q = queryString();
   history.replaceState(null, "", q ? `?${q}` : location.pathname);
-  if (q) store.set("tt:query", q);
+  // Saved even when empty, so a Home Screen app doesn't bring back settings that were cleared.
+  store.set("tt:query", q);
 }
 
 function isComplete() {
@@ -789,7 +791,7 @@ function build() {
   scrubber = createScrubber(fresh, { model, days, onPick: (d) => setDate(d) });
   if (!calendar) {
     calendar = createCalendar($("date-btn"), $("calendar"), {
-      model,
+      getModel: () => model,
       onPick: (d) => setDate(d),
       onCalendar: (c) => {
         setCalendar(c);

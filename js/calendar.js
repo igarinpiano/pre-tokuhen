@@ -4,11 +4,13 @@ import { getCalendar } from "./format.js";
 import { addDays, formatDayNum, formatLong, formatMonthYear, formatWeekdayNarrow, parseISO, toISO, todayISO } from "./format.js";
 import { esc } from "./views.js";
 
-export function createCalendar(button, popover, { model, onPick, onCalendar }) {
+// `getModel` returns the current data, which changes when an update is applied.
+export function createCalendar(button, popover, { getModel, onPick, onCalendar }) {
   let open = false;
   let current = null;
 
   function render() {
+    const model = getModel();
     const today = todayISO();
     const start = parseISO(model.first);
     const end = parseISO(model.last);
