@@ -9,4 +9,8 @@ export const config = {
   shortcutGuide: "https://github.com/igarinpiano/pre-tokuhen/blob/main/docs/shortcut.md",
   // Issue form used by the "Report" button (.github/ISSUE_TEMPLATE/report.yml).
   issueTemplate: "report.yml",
+  // Notifications (beta, shown with ?beta=1): the server in worker/ and its public VAPID key.
+  // Leave either null to hide the feature.
+  pushServer: null,
+  pushPublicKey: null,
 };
