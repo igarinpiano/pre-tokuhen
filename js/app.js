@@ -7,6 +7,7 @@ import { createScrubber } from "./scrubber.js";
 import { createCalendar } from "./calendar.js";
 import { esc, renderDay, renderTimeline, renderWeek, weekRange } from "./views.js";
 import { setupXP, xpActive } from "./xp.js";
+import { setupNotifications } from "./notify.js";
 
 const $ = (id) => document.getElementById(id);
 const DATA_URL = "data/timetable.json";
@@ -32,8 +33,18 @@ const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 const vimiumMode = ["1", "true", "on"].includes((new URLSearchParams(location.search).get("vimium") || "").toLowerCase());
 const isStandalone =
   window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+// ?beta=1: features still being tried out (notifications). Kept in the address like vimium; a
+// Home Screen app that lost its address takes it from the saved one, as it does the settings.
+const betaMode = ["1", "true", "on"].includes(
+  (
+    new URLSearchParams(
+      isStandalone && !/[?&](class|division)=/.test(location.search) ? store.get("tt:query") || "" : location.search,
+    ).get("beta") || ""
+  ).toLowerCase(),
+);
 
 let model = null;
+let notifications = null;
 let scrubber = null;
 let calendar = null;
 let timeline = null;
@@ -131,6 +142,16 @@ async function boot() {
     tick();
   });
   startClock();
+  notifications = setupNotifications({
+    button: $("notify-btn"),
+    dialog: $("notify-dialog"),
+    beta: betaMode,
+    isStandalone,
+    store,
+    selQuery,
+    selSummary,
+    isComplete,
+  });
   if (!navigator.onLine && cached) showBanner(t.offline);
 }
 
@@ -191,7 +212,7 @@ function readSelection() {
   state.sel.division = /^[abcklmno]$/.test(d) ? d : null;
   state.sel.electives = {};
   for (const [k, v] of source) {
-    if (!["class", "division", "lang", "cal", "vimium", "theme"].includes(k)) state.sel.electives[k] = v.toLowerCase();
+    if (!["class", "division", "lang", "cal", "vimium", "theme", "beta"].includes(k)) state.sel.electives[k] = v.toLowerCase();
   }
 }
 
@@ -212,10 +233,28 @@ function queryString() {
   }
   if (forcedLang) p.set("lang", forcedLang);
   if (vimiumMode) p.set("vimium", "1");
+  if (betaMode) p.set("beta", "1");
   if (xpActive) p.set("theme", "xp");
   // Keep a calendar the browser could not detect, so bookmarks and Home Screen apps remember it.
   if (getCalendar() !== detectedCalendar) p.set("cal", getCalendar());
   return p.toString();
+}
+
+// Only the class, division and electives (what the notification server needs).
+function selQuery() {
+  const p = new URLSearchParams();
+  if (state.sel.class) p.set("class", state.sel.class);
+  if (state.sel.division) p.set("division", state.sel.division);
+  for (const k of model.electivesFor(state.sel.division)) {
+    if (state.sel.electives[k]) p.set(k, state.sel.electives[k]);
+  }
+  return p.toString();
+}
+
+function selSummary() {
+  const s = state.sel;
+  const extra = model.electivesFor(s.division).map((id) => (s.electives[id] ? model.name(s.electives[id]) : ""));
+  return t.settingsSummary(s.class, s.division && s.division.toUpperCase(), extra);
 }
 
 function writeURL() {
@@ -296,10 +335,7 @@ function renderSettingsChip() {
   if (!ready) state.settingsOpen = true;
   else if (state.settingsOpen === null) state.settingsOpen = false;
   chip.hidden = !ready;
-  const extra = model.electivesFor(s.division).map((id) => (s.electives[id] ? model.name(s.electives[id]) : ""));
-  chip.innerHTML = `${icons.settings(18)}<span class="settings-chip-text">${esc(
-    t.settingsSummary(s.class, s.division && s.division.toUpperCase(), extra),
-  )}</span>${icons.chevronDown(16)}`;
+  chip.innerHTML = `${icons.settings(18)}<span class="settings-chip-text">${esc(selSummary())}</span>${icons.chevronDown(16)}`;
   chip.setAttribute("aria-label", t.settings);
   chip.setAttribute("aria-expanded", String(state.settingsOpen));
   document.documentElement.classList.toggle("settings-collapsed", !state.settingsOpen);
@@ -314,6 +350,7 @@ function updateSel(patch) {
   renderSettingsChip();
   renderSetupHint();
   renderShortcutButton();
+  notifications?.selChanged();
   if (!hadPersonal && state.sel.class && state.sel.division && !store.get("tt:view") && wide()) state.view = "timeline";
   renderTabs();
   renderView();
@@ -630,10 +667,12 @@ function defaultDate() {
 // browser zoom, text-size changes, the web font arriving), so it never gets stuck.
 const phoneLayout = window.matchMedia("(max-width: 640px), (hover: none) and (pointer: coarse)");
 function fitMasthead() {
-  // On phones the Shortcut button sits next to the settings button, leaving room for the date.
-  const btn = $("shortcut-btn");
+  // On phones the Shortcut and notification buttons sit next to the settings button, leaving
+  // room for the date.
   const home = phoneLayout.matches ? $("settings-row") : document.querySelector(".masthead-actions");
-  if (btn.parentElement !== home) home.append(btn);
+  for (const btn of [$("notify-btn"), $("shortcut-btn")]) {
+    if (btn.parentElement !== home) home.insertBefore(btn, phoneLayout.matches ? null : $("date-btn").parentElement);
+  }
 
   const row = document.querySelector(".masthead-row");
   const brand = document.querySelector(".brand");
@@ -804,7 +843,7 @@ document.addEventListener("keydown", (e) => {
   if (!model || !state.date || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   const target = e.target instanceof Element ? e.target : document.body;
   if (target.closest("input, select, textarea, [contenteditable], #scrubber, #view-tabs, #calendar, dialog")) return;
-  if ($("shortcut-dialog").open || !$("calendar").hidden) return;
+  if ($("shortcut-dialog").open || $("notify-dialog").open || !$("calendar").hidden) return;
 
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     if (state.view === "timeline" && !(state.sel.class && state.sel.division)) return;
@@ -818,8 +857,7 @@ document.addEventListener("keydown", (e) => {
 });
 // Close the dialog only when a press both starts and ends on the backdrop. A text selection
 // that is dragged and released over the dialog's own padding also targets the dialog element.
-{
-  const dlg = $("shortcut-dialog");
+for (const dlg of [$("shortcut-dialog"), $("notify-dialog")]) {
   const onBackdrop = (e) => {
     if (e.target !== dlg) return false;
     const r = dlg.getBoundingClientRect();

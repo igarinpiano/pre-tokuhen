@@ -49,6 +49,7 @@ https://igarinpiano.github.io/pre-tokuhen/?class=3&division=l&soc-bckl=pol
 | `cal` | `japanese` or `gregory` (optional; set by the 西暦／和暦 switch in the date picker) |
 | `vimium` | `1` (optional; the timeline scrolls the page sideways so Vimium's `h` / `l` work) |
 | `theme` | `xp` (optional; the Windows XP-style look described below) |
+| `beta` | `1` (optional; shows features still being tried out: notifications, below) |
 
 Without settings, the week and day views list every class and division.
 
@@ -83,6 +84,17 @@ the same; only the interface changes (`css/xp.css`, `js/xp.js`):
   keeps its sideways scrolling). Light mode only, as Luna was.
 - With `vimium=1` as well, the page itself scrolls instead of the window's content area, so
   Vimium's keys work as they do without the theme (they take precedence over the keys above).
+
+## Notifications (beta, `beta=1`)
+
+With `beta=1` in the address, a bell button turns on notifications for the chosen class,
+division and electives: timetable changes, the next lesson 10 minutes before it starts, and the
+day's timetable 10 minutes before the first lesson. On iPhone and iPad they work only in the
+Home Screen app (iOS 16.4 or later), so add the page to the Home Screen with `beta=1` in its
+address. The cautions are shown once, before notifications are first turned on.
+
+The notifications come from a Cloudflare Worker in [`worker/`](worker/README.md); the site
+side is `js/notify.js` and the `push` handler in `sw.js`.
 
 ## Reporting mistakes and class swaps
 

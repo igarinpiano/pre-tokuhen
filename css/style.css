@@ -832,6 +832,10 @@ html.tl-page-scroll .tl-grid {
   text-decoration: none;
 }
 .muted { color: var(--muted); font-size: 13.5px; }
+.primary-btn:disabled { opacity: 0.5; cursor: default; }
+.notify-list { margin: 8px 0 0; padding-left: 1.3em; font-size: 14px; }
+.notify-list li + li { margin-top: 4px; }
+#notify-dialog .muted { margin-top: 12px; }
 
 /* ---------- Small screens ---------- */
 
@@ -989,7 +993,7 @@ html.tl-page-scroll .tl-grid {
   .now-line { display: none !important; }
 
   /* Printing from the browser's own menu: the current view, without the controls. */
-  html:not(.printing) :is(.settings-row, .settings-panel, .nav-row, .scrubber, .foot, .banner, .shortcut-btn, .calendar) { display: none !important; }
+  html:not(.printing) :is(.settings-row, .settings-panel, .nav-row, .scrubber, .foot, .banner, .shortcut-btn, .notify-btn, .calendar) { display: none !important; }
   html:not(.printing) .date-btn { border: 0; padding: 0; }
   html:not(.printing) .wk-scroll, html:not(.printing) .tl-scroll { overflow: visible; }
 
@@ -1020,7 +1024,7 @@ html.tl-page-scroll .tl-grid {
   .settings-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .settings-row:not(:has(> :not([hidden]))) { display: none; }
   .settings-row .settings-chip { min-width: 0; }
-  .settings-row .shortcut-btn { flex: none; width: 40px; height: 40px; }
+  .settings-row :is(.shortcut-btn, .notify-btn) { flex: none; width: 40px; height: 40px; }
   .settings-chip-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .settings-chip .icon:last-child { color: var(--muted); transition: transform 0.15s; }
   .settings-chip[aria-expanded="true"] .icon:last-child { transform: rotate(180deg); }

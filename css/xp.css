@@ -711,7 +711,7 @@ html.xp .banner-close { color: #000; }
   html.xp .date-btn span { display: none; }
   html.xp .settings-row { padding: 4px 8px; border-bottom: 1px solid #d8d2bd; box-shadow: 0 1px #fff; }
   html.xp .settings-chip:not([hidden]) { height: 32px; font-size: 13px; font-weight: 700; }
-  html.xp .settings-row .shortcut-btn { width: 34px; height: 32px; }
+  html.xp .settings-row :is(.shortcut-btn, .notify-btn) { width: 34px; height: 32px; }
   html.xp .controls { padding: 6px 8px; }
   html.xp .picker { height: 32px; }
   html.xp .picker select { height: 30px; font-size: 15px; }
