@@ -479,6 +479,8 @@ button.cal-day:hover { background: var(--surface); }
 .now-y { height: 2px; margin-top: -1px; }
 .now-y::before { left: -5px; top: -3.5px; }
 .now-x { width: 2px; margin-left: -1px; }
+/* In the timeline the line stays above the lessons but slides under the pinned subject column. */
+.tl-grid .now-line { z-index: 2; }
 .now-x::before { top: -5px; left: -3.5px; }
 
 .is-changed { background-image: repeating-linear-gradient(135deg, var(--fill) 0 6px, color-mix(in srgb, currentColor 9%, var(--fill)) 6px 8px); }

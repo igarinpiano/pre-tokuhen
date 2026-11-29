@@ -150,7 +150,8 @@ export function renderTimeline(root, ctx) {
   const { model, sel } = ctx;
   if (!sel.class || !sel.division) {
     root.innerHTML = `<div class="empty-state"><p>${esc(t.pickToSee)}</p></div>`;
-    return { scrollTo() {}, destroy() {} };
+    // Nothing to scroll or highlight; the date strip follows the picked date on its own.
+    return { empty: true, mark() {}, scrollTo() {}, destroy() {} };
   }
 
   const rows = model.personalSubjects(sel);

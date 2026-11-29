@@ -27,7 +27,7 @@ export function createScrubber(root, { model, days, onPick }) {
 
   root.innerHTML = `
     <div class="scrub-bubble" aria-hidden="true" hidden></div>
-    ${days.includes(today) ? `<span class="scrub-today" aria-hidden="true" style="left:${((days.indexOf(today) + 0.5) / n) * 100}%">${t.today}</span>` : ""}
+    ${days.includes(today) ? `<span class="scrub-today" aria-hidden="true">${t.today}</span>` : ""}
     <div class="scrub-track">
       <div class="scrub-range"></div>
       ${days
@@ -58,6 +58,7 @@ export function createScrubber(root, { model, days, onPick }) {
   const track = root.querySelector(".scrub-track");
   const ticks = [...root.querySelectorAll(".tick")];
   const bubble = root.querySelector(".scrub-bubble");
+  const todayLabel = root.querySelector(".scrub-today");
   const range = root.querySelector(".scrub-range");
   let selected = null;
   let dragging = false;
@@ -94,6 +95,22 @@ export function createScrubber(root, { model, days, onPick }) {
     bubble.style.left = `${clamped}px`;
     bubble.style.setProperty("--tail", `${x - clamped}px`);
   }
+
+  // Center the today label over its tick, measured against the track rather than the
+  // strip (on phones the strip has side padding), and keep it inside the strip at the ends.
+  function placeToday() {
+    if (!todayLabel) return;
+    const r = track.getBoundingClientRect();
+    const rootR = root.getBoundingClientRect();
+    if (!r.width) return;
+    const x = r.left - rootR.left + ((days.indexOf(today) + 0.5) / n) * r.width;
+    const w = todayLabel.offsetWidth;
+    const edge = w / 2 + 2;
+    todayLabel.style.left = `${Math.max(edge, Math.min(rootR.width - edge, x))}px`;
+  }
+  placeToday();
+  if (todayLabel) new ResizeObserver(placeToday).observe(root);
+  document.fonts?.ready.then(placeToday);
 
   function settle() {
     ticks.forEach((tick) => {
