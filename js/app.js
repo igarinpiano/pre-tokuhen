@@ -31,10 +31,17 @@ const store = {
 const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 // ?vimium=1: the timeline scrolls the page sideways so Vimium's h/l keys can move it.
 const vimiumMode = ["1", "true", "on"].includes((new URLSearchParams(location.search).get("vimium") || "").toLowerCase());
-// ?beta=1: features still being tried out (notifications). Kept in the address like vimium.
-const betaMode = ["1", "true", "on"].includes((new URLSearchParams(location.search).get("beta") || "").toLowerCase());
 const isStandalone =
   window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+// ?beta=1: features still being tried out (notifications). Kept in the address like vimium; a
+// Home Screen app that lost its address takes it from the saved one, as it does the settings.
+const betaMode = ["1", "true", "on"].includes(
+  (
+    new URLSearchParams(
+      isStandalone && !/[?&](class|division)=/.test(location.search) ? store.get("tt:query") || "" : location.search,
+    ).get("beta") || ""
+  ).toLowerCase(),
+);
 
 let model = null;
 let notifications = null;
