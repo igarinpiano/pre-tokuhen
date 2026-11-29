@@ -281,22 +281,37 @@ export function renderTimeline(root, ctx) {
   const hoverStyle = root.querySelector(".tl-hover-style");
   const headers = [...root.querySelectorAll(".tl-date")];
   let hovered = null;
+  // `root` outlives this view, so its listeners are removed again in destroy().
+  const listeners = new AbortController();
+  const { signal } = listeners;
 
-  root.addEventListener("pointerover", (e) => {
-    const el = e.target.closest("[data-day]");
-    const day = el ? el.dataset.day : null;
-    if (day === hovered) return;
-    hovered = day;
-    hoverStyle.textContent = day === null ? "" : `.tl-grid [data-day="${day}"]{--hov:inset 0 0 0 999px var(--hover-tint)}`;
-  });
-  root.addEventListener("pointerleave", () => {
-    hovered = null;
-    hoverStyle.textContent = "";
-  });
-  root.addEventListener("click", (e) => {
-    const h = e.target.closest(".tl-date");
-    if (h) ctx.onOpenDay(h.dataset.date);
-  });
+  root.addEventListener(
+    "pointerover",
+    (e) => {
+      const el = e.target.closest("[data-day]");
+      const day = el ? el.dataset.day : null;
+      if (day === hovered) return;
+      hovered = day;
+      hoverStyle.textContent = day === null ? "" : `.tl-grid [data-day="${day}"]{--hov:inset 0 0 0 999px var(--hover-tint)}`;
+    },
+    { signal },
+  );
+  root.addEventListener(
+    "pointerleave",
+    () => {
+      hovered = null;
+      hoverStyle.textContent = "";
+    },
+    { signal },
+  );
+  root.addEventListener(
+    "click",
+    (e) => {
+      const h = e.target.closest(".tl-date");
+      if (h) ctx.onOpenDay(h.dataset.date);
+    },
+    { signal },
+  );
 
   // With ?vimium=1 the page itself scrolls sideways (header and subject column stay put).
   // Vimium only scrolls the page or vertical scroll areas, so this is what lets its h/l keys
@@ -321,9 +336,11 @@ export function renderTimeline(root, ctx) {
   const prevBtn = root.querySelector('[data-step="-1"]');
   const nextBtn = root.querySelector('[data-step="1"]');
   let firstVisible = model.first;
-  // Week steps, so the timeline can also be moved with buttons.
+  let aimDate = null; // the date being glided to, if any
+  // Week steps, so the timeline can also be moved with buttons. Steps taken during a glide
+  // count from where it is going.
   const target = (dir, count = 1) => {
-    let d = firstVisible;
+    let d = aimDate || firstVisible;
     for (let i = 0; i < count; i++) d = model.stepWeek(d, dir);
     return d;
   };
@@ -332,7 +349,23 @@ export function renderTimeline(root, ctx) {
     if (b) ctx.onSelect(target(Number(b.dataset.step)));
   });
 
+  // While the timeline glides to a date picked with the buttons or keys, the days it passes
+  // are not reported to the app: it would take the first of them as the selected date instead.
+  let aim = null; // scroll position being glided to
+  let aimTimer = 0;
+  const stopAim = () => {
+    aim = null;
+    aimDate = null;
+    clearTimeout(aimTimer);
+  };
+  // The user taking over the scroll ends the glide.
+  for (const type of ["wheel", "pointerdown", "touchstart"]) {
+    (pageScroll ? window : scroller).addEventListener(type, stopAim, { passive: true, signal });
+  }
+
   const report = () => {
+    if (aim !== null && Math.abs(pos.left() - aim) <= 1) stopAim();
+    const gliding = aim !== null;
     const left = labelRight();
     const right = pos.right();
     const visible = headers.filter((h) => {
@@ -347,7 +380,7 @@ export function renderTimeline(root, ctx) {
     rangeTitle.textContent = a === b ? formatMedium(a) : `${formatMedium(a)} – ${formatMedium(b)}`;
     prevBtn.disabled = pos.left() <= 0;
     nextBtn.disabled = pos.left() + pos.width() >= pos.max() - 1;
-    ctx.onVisibleRange(a, b);
+    if (!gliding) ctx.onVisibleRange(a, b);
   };
   const onScroll = () => {
     cancelAnimationFrame(raf);
@@ -367,7 +400,18 @@ export function renderTimeline(root, ctx) {
     scrollTo(date, smooth = false) {
       const h = headers.find((x) => x.dataset.date >= date) || headers[headers.length - 1];
       if (!h) return;
-      pos.by(h.getBoundingClientRect().left - labelRight(), smooth);
+      const dx = h.getBoundingClientRect().left - labelRight();
+      stopAim();
+      if (smooth) {
+        aim = Math.max(0, Math.min(pos.max() - pos.width(), pos.left() + dx));
+        aimDate = date;
+        // In case the glide never quite arrives.
+        aimTimer = setTimeout(() => {
+          stopAim();
+          report();
+        }, 1500);
+      }
+      pos.by(dx, smooth);
       requestAnimationFrame(report);
     },
     // Week steps for other controls (the XP theme's taskbar and keys).
@@ -384,6 +428,8 @@ export function renderTimeline(root, ctx) {
     now,
     destroy() {
       now?.destroy();
+      stopAim();
+      listeners.abort();
       ro.disconnect();
       scrollTarget.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);

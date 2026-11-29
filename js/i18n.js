@@ -269,17 +269,28 @@ const STRINGS = {
   },
 };
 
-function detectLang() {
-  const forced = (new URLSearchParams(location.search).get("lang") || "").toLowerCase();
-  if (forced === "ja" || forced === "en") return forced;
+// ?lang=ja|en. A Home Screen app that lost its address takes it from the saved one, as it does
+// the settings (js/app.js).
+function langParam() {
+  let q = location.search;
+  try {
+    const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+    if (standalone && !/[?&](class|division)=/.test(q)) q = localStorage.getItem("tt:query") || "";
+  } catch {
+    /* storage unavailable */
+  }
+  const v = (new URLSearchParams(q).get("lang") || "").toLowerCase();
+  return v === "ja" || v === "en" ? v : null;
+}
+
+function detectLang(forced) {
+  if (forced) return forced;
   const first = (navigator.languages && navigator.languages[0]) || navigator.language || "ja";
   return first.toLowerCase().startsWith("ja") ? "ja" : "en";
 }
 
-export const lang = detectLang();
 // Language chosen with ?lang=, kept in links the app writes.
-export const forcedLang = ["ja", "en"].includes((new URLSearchParams(location.search).get("lang") || "").toLowerCase())
-  ? lang
-  : null;
+export const forcedLang = langParam();
+export const lang = detectLang(forcedLang);
 export const t = STRINGS[lang];
 document.documentElement.lang = lang;

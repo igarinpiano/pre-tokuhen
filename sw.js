@@ -1,7 +1,7 @@
 // Offline support and notifications (beta). App files come from the network when online (so a new version shows up on
 // the next load) and from the cache when offline.
 // Timetable data is never cached here; the app keeps its own copy and asks before updating.
-const CACHE = "tokuhen-v26";
+const CACHE = "tokuhen-v27";
 const SHELL = [
   "./",
   "index.html",
@@ -43,7 +43,12 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const key = req.mode === "navigate" ? "index.html" : req;
+      // Opening the app at any address (with settings in the query) uses the cached index.html.
+      // Other pages, such as comparison/, are cached under their own address so they never
+      // replace it.
+      const scope = new URL(self.registration.scope).pathname;
+      const isApp = req.mode === "navigate" && (url.pathname === scope || url.pathname === `${scope}index.html`);
+      const key = isApp ? "index.html" : req;
       try {
         // "no-cache" revalidates with the server (cheap 304s) instead of trusting the HTTP cache.
         const res = await fetch(req, { cache: "no-cache" });
