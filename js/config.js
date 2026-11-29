@@ -11,6 +11,6 @@ export const config = {
   issueTemplate: "report.yml",
   // Notifications (beta, shown with ?beta=1): the server in worker/ and its public VAPID key.
   // Leave either null to hide the feature.
-  pushServer: null,
-  pushPublicKey: null,
+  pushServer: "https://tokuhen-push.igarin1211-3d6.workers.dev",
+  pushPublicKey: "BF51eG2pHEoVi4ffLbe9PR-974_vodl6UkmoUZhOVdlHWFfVGDfcNrIxC0Cgg-UrMNP9D-whtVNHttoWcsZORbU",
 };

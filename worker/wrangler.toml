@@ -12,12 +12,12 @@ DATA_URL = "https://igarinpiano.github.io/pre-tokuhen/data/timetable.json"
 ALLOWED_ORIGINS = "https://igarinpiano.github.io,http://localhost:8000,http://127.0.0.1:8000"
 VAPID_SUBJECT = "https://igarinpiano.github.io/pre-tokuhen/"
 # The public half of the VAPID key; the site has the same value in js/config.js.
-VAPID_PUBLIC_KEY = ""
+VAPID_PUBLIC_KEY = "BF51eG2pHEoVi4ffLbe9PR-974_vodl6UkmoUZhOVdlHWFfVGDfcNrIxC0Cgg-UrMNP9D-whtVNHttoWcsZORbU"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "tokuhen-push"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "efd9b438-492b-473d-aa42-24ed37fc05f0"
 
 # Lets the Worker hand large batches of notifications to fresh invocations of itself.
 [[services]]
