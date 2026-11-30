@@ -1135,6 +1135,13 @@ html.tl-page-scroll .tl-grid {
   html:not(.printing) .wk-scroll, html:not(.printing) .tl-scroll { overflow: visible; }
 
   .view-actions, .stepper, .today-pill { display: none !important; }
+
+  /* Today is not marked on paper (a printout is kept for longer than a day): its date is
+     printed like the others, and the timeline drops its red top line and tinted column. */
+  .wk-date.is-today, .tl-date.is-today, .cal-day.is-today { color: inherit; }
+  .tl-date.is-today { box-shadow: none; }
+  .tl-date.is-today.is-selected { box-shadow: inset 0 -3px 0 var(--ink); }
+  .tl-bg.is-today, .tl-period.is-today, .tl-periods.is-today { background-color: transparent; }
 }
 
 /* ---------- Settings button (phones) ---------- */
