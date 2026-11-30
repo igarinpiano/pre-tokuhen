@@ -929,13 +929,13 @@ html.tl-page-scroll .tl-grid {
 .wallpaper-sheet[open] { display: flex; flex-direction: column; gap: 8px; }
 .sheet p.wp-size { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
 /* Labels in one column, controls in the other. */
-.wp-controls { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 12px; }
+.wp-controls { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 12px; }
 .wp-row { display: contents; }
 .wp-row[hidden] { display: none; }
 .wp-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .wp-row .segmented { display: flex; min-width: 0; }
-.wp-row .segmented button { flex: 1; padding: 6px 8px; }
-.wp-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.wp-row .segmented button { flex: 1; padding: 5px 4px; font-size: 13.5px; white-space: nowrap; }
+.wp-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .wp-swatch {
   position: relative;
   flex: none;
@@ -951,6 +951,11 @@ html.tl-page-scroll .tl-grid {
 /* The system color picker: a rainbow, or the color picked with it. */
 .wp-picker { background: conic-gradient(#f44, #fd4, #4d6, #4cf, #46f, #d4f, #f44); overflow: hidden; }
 .wp-picker.is-on { background: var(--c); }
+/* The photo: an image icon, or the chosen photo itself. */
+.wp-photo { display: grid; place-items: center; background: var(--surface) center / cover no-repeat; color: var(--muted); }
+.wp-photo.has-photo .icon { display: none; }
+.wp-drop { display: grid; place-items: center; background: transparent; color: var(--muted); border-style: dashed; }
+.wp-drop[hidden] { display: none; }
 .wp-picker input { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .wp-stage { position: relative; flex: 1 1 0; min-height: 120px; display: grid; place-items: center; padding: 12px; }
 .wp-board { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -1023,8 +1028,13 @@ html.tl-page-scroll .tl-grid {
   .wp-swatch { width: 30px; height: 30px; }
 }
 @media (max-width: 380px) {
-  .wp-swatches { gap: 6px; }
+  .wp-swatches { gap: 5px; }
   .wp-swatch { width: 26px; height: 26px; }
+  .wp-row .segmented button { font-size: 12.5px; }
+}
+@media (max-width: 340px) {
+  .wp-swatches { gap: 4px; }
+  .wp-swatch { width: 22px; height: 22px; }
 }
 .primary-btn { display: inline-flex; align-items: center; gap: 8px; border: 0; font: inherit; cursor: pointer; }
 
