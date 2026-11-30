@@ -1,7 +1,7 @@
 // Offline support and notifications (beta). App files come from the network when online (so a new version shows up on
 // the next load) and from the cache when offline.
 // Timetable data is never cached here; the app keeps its own copy and asks before updating.
-const CACHE = "tokuhen-v30";
+const CACHE = "tokuhen-v31";
 const SHELL = [
   "./",
   "index.html",
@@ -11,6 +11,7 @@ const SHELL = [
   "js/calendar.js",
   "js/config.js",
   "js/format.js",
+  "js/glass.js",
   "js/i18n.js",
   "js/icons.js",
   "js/model.js",

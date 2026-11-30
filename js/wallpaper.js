@@ -1,17 +1,20 @@
 // The wallpaper editor. The shown day or week is drawn on a picture the size of this screen,
 // inside a frame the user moves and resizes to suit their lock screen or desktop (where the
 // clock, widgets and buttons sit differs from one device to the next), on a light, dark or
-// custom background, and saved as a PNG. The choices are kept for the next time.
+// custom background (a color or a photo, with solid, frosted or Liquid Glass cards), and saved
+// as a PNG. The choices, and the photo, are kept for the next time.
 import { lang, t } from "./i18n.js";
 import { formatLong, formatShort, mondayOf } from "./format.js";
 import { icons } from "./icons.js";
 import { esc, weekRange } from "./views.js";
+import { createGlass } from "./glass.js";
 
 const MAX_SIDE = 4096;
 const PREFS = "tt:wallpaper";
 const GROUPS = ["kokugo", "math", "english", "social", "science", "info", "pe", "other"];
-// Custom backgrounds offered next to the system color picker: three dark, three light.
-const SWATCHES = ["#1f2a44", "#2e3b33", "#3a2e3d", "#dce8f2", "#f6dfe4", "#efe6d6"];
+// Custom backgrounds offered next to the system color picker and the photo: three dark, two light.
+const SWATCHES = ["#1f2a44", "#2e3b33", "#3a2e3d", "#dce8f2", "#f6dfe4"];
+const MATERIALS = ["solid", "frosted", "glass"];
 // The frame is drawn this far (screen px) outside the timetable, so its line never covers text.
 const OUTSET = 4;
 const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
@@ -54,6 +57,70 @@ function savePrefs(p) {
   } catch {
     /* storage blocked: the choices last for this visit only */
   }
+}
+
+// The photo is kept in IndexedDB, which holds a picture of a few megabytes more readily than
+// localStorage.
+function photoStore(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("tokuhen-wallpaper", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("files");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("files", mode);
+      const req = fn(tx.objectStore("files"));
+      tx.oncomplete = () => {
+        db.close();
+        resolve(req.result);
+      };
+      tx.onerror = tx.onabort = () => {
+        db.close();
+        reject(tx.error);
+      };
+    };
+  });
+}
+const loadPhoto = () => photoStore("readonly", (s) => s.get("photo")).catch(() => null);
+const savePhoto = (blob) => photoStore("readwrite", (s) => s.put(blob, "photo")).catch(() => {});
+const dropPhoto = () => photoStore("readwrite", (s) => s.delete("photo")).catch(() => {});
+
+async function decode(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// A box blur run three times over (close to a Gaussian), on a small picture's pixels.
+function boxBlur(img, r) {
+  const { width: w, height: h, data } = img;
+  const a = Float32Array.from(data);
+  const b = new Float32Array(a.length);
+  const pass = (src, dst, len, lines, step, stride) => {
+    const div = 2 * r + 1;
+    for (let j = 0; j < lines; j++) {
+      const base = j * stride;
+      for (let ch = 0; ch < 4; ch++) {
+        let sum = 0;
+        for (let i = -r; i <= r; i++) sum += src[base + clamp(i, 0, len - 1) * step + ch];
+        for (let i = 0; i < len; i++) {
+          dst[base + i * step + ch] = sum / div;
+          sum += src[base + Math.min(len - 1, i + r + 1) * step + ch] - src[base + Math.max(0, i - r) * step + ch];
+        }
+      }
+    }
+  };
+  for (let n = 0; n < 3; n++) {
+    pass(a, b, w, h, 4, w * 4);
+    pass(b, a, h, w, w * 4, 4);
+  }
+  data.set(a);
 }
 
 /* ---------- Colors ---------- */
@@ -133,7 +200,7 @@ function lookPalette(name, hues) {
 // Everything in the background's hue: the heading in a dark or light shade of it, whichever
 // reads better on the background, and every lesson on the same card, light with dark text or
 // dark with light text as chosen.
-function customPalette(hex, cards) {
+function customPalette(hex, cards, onPhoto = false) {
   const { L, C, h } = hexToOklch(hex);
   const chroma = (k, max) => Math.min(C * k, max);
   const inkL = L > 0.6 ? 0.24 : 0.97;
@@ -147,12 +214,17 @@ function customPalette(hex, cards) {
   return {
     bg: hex,
     ink: oklch(inkL, inkL < 0.5 ? chroma(1, 0.08) : chroma(0.3, 0.025), h),
-    muted: oklch(L + (inkL - L) * 0.75, chroma(0.7, 0.06), h),
+    // Over a busy photo, a muted shade would get lost: the secondary text takes the ink too.
+    muted: onPhoto ? oklch(inkL, inkL < 0.5 ? chroma(1, 0.08) : chroma(0.3, 0.025), h) : oklch(L + (inkL - L) * 0.75, chroma(0.7, 0.06), h),
     line: oklch(L + (inkL - L) * 0.3, chroma(0.8, 0.06), h),
     plain: card,
     group: () => card,
+    // Over a photo, the heading gets a soft shadow in the opposite shade.
+    shadow: onPhoto ? (inkL > 0.5 ? "rgba(0, 0, 0, 0.65)" : "rgba(255, 255, 255, 0.7)") : null,
   };
 }
+
+const toHex = (r, g, b) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 
 const fontFamily = () => getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
 
@@ -219,13 +291,23 @@ function fit(ctx, text, { maxW, maxH, size, min, maxLines = 2, weight = 400, fam
   return best;
 }
 
-function drawLines(ctx, f, x, y, { weight = 400, family, color, align = "left" }) {
+function drawLines(ctx, f, x, y, { weight = 400, family, color, align = "left", shadow = null }) {
   ctx.font = `${weight} ${f.size}px ${family}`;
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = "top";
-  f.lines.forEach((l, i) => ctx.fillText(l, x, y + i * f.size * f.lh));
+  withShadow(ctx, shadow, f.size, () => f.lines.forEach((l, i) => ctx.fillText(l, x, y + i * f.size * f.lh)));
   return f.lines.length * f.size * f.lh;
+}
+
+// Shadows are measured on the output, not in picture pixels.
+function withShadow(ctx, color, size, fn) {
+  if (!color) return fn();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = size * 0.5 * (ctx.getTransform?.().a || 1);
+  fn();
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
 }
 
 const blockH = (f) => f.lines.length * f.size * f.lh;
@@ -263,6 +345,20 @@ function roundRect(ctx, x, y, w, h, r, fill, stroke) {
   }
 }
 
+// The cards behind the lessons and events. While they are glass, the drawing code only lists
+// them for WebGL (and then leaves them out, drawing just the text over WebGL's picture);
+// where WebGL is missing they are filled see-through.
+let sink = null; // null: fill | { rects }: list | { skip }: leave out | { alpha }: see-through
+function card(ctx, x, y, w, h, r, fill) {
+  if (!sink) return roundRect(ctx, x, y, w, h, r, fill);
+  if (sink.rects) sink.rects.push({ x, y, w, h, r: Math.min(r, w / 2, h / 2), fill });
+  else if (sink.alpha) {
+    ctx.globalAlpha = sink.alpha;
+    roundRect(ctx, x, y, w, h, r, fill);
+    ctx.globalAlpha = 1;
+  }
+}
+
 const periodText = (periods) =>
   periods.length === 1 ? String(periods[0]) : `${periods[0]}–${periods[periods.length - 1]}`;
 
@@ -292,16 +388,14 @@ function naturalHeight(c) {
 }
 
 // The whole picture: the background, then the timetable filling the frame.
-function drawPicture(ctx, { W, H, frame: f, content: c, palette: p, family }) {
-  ctx.fillStyle = p.bg;
-  ctx.fillRect(0, 0, W, H);
+function drawPicture(ctx, { frame: f, content: c, palette: p, family }) {
   const u = Math.min(f.w / 88, f.h / naturalHeight(c));
   const tf = fit(ctx, c.heading, { maxW: f.w, maxH: 12 * u, size: 6.2 * u, min: 3 * u, maxLines: 1, weight: 700, family });
-  let y = f.y + drawLines(ctx, tf, f.x, f.y, { weight: 700, family, color: p.ink });
+  let y = f.y + drawLines(ctx, tf, f.x, f.y, { weight: 700, family, color: p.ink, shadow: p.shadow });
   if (c.summary) {
     const sf = fit(ctx, c.summary, { maxW: f.w, maxH: 8 * u, size: 3.4 * u, min: 2.2 * u, maxLines: 1, family });
     y += 0.8 * u;
-    y += drawLines(ctx, sf, f.x, y, { family, color: p.muted });
+    y += drawLines(ctx, sf, f.x, y, { family, color: p.muted, shadow: p.shadow });
   }
   y += 3.2 * u;
   const area = { x: f.x, y, w: f.w, h: Math.max(u, f.y + f.h - y) };
@@ -312,11 +406,11 @@ function drawPicture(ctx, { W, H, frame: f, content: c, palette: p, family }) {
 function drawNote(ctx, text, { x, y, w, h }, p, family, u) {
   roundRect(ctx, x, y, w, h, 3 * u, null, { color: p.line, width: Math.max(2, 0.4 * u), dash: [1.6 * u, 1.2 * u] });
   const f = fit(ctx, text, { maxW: w - 4 * u, maxH: h - 4 * u, size: 4.6 * u, min: 2.2 * u, maxLines: 4, family });
-  drawLines(ctx, f, x + w / 2, y + (h - blockH(f)) / 2, { family, color: p.muted, align: "center" });
+  drawLines(ctx, f, x + w / 2, y + (h - blockH(f)) / 2, { family, color: p.muted, align: "center", shadow: p.shadow });
 }
 
 function drawEvent(ctx, ev, { x, y, w, h }, p, family, u, { vertical = false } = {}) {
-  roundRect(ctx, x, y, w, h, 3 * u, p.plain.fill);
+  card(ctx, x, y, w, h, 3 * u, p.plain.fill);
   const pad = Math.min(3.5 * u, w * 0.12);
   const tf = fit(ctx, ev[lang], { maxW: w - 2 * pad, maxH: h - 2 * pad, size: (vertical ? 3.6 : 5.4) * u, min: 2.2 * u, maxLines: vertical ? 8 : 3, weight: 700, family });
   let ty = y + pad;
@@ -350,7 +444,7 @@ function drawDay(ctx, c, area, p, family, u) {
     const r = model.resolve(slot, sel);
     const times = model.times(date, slot.periods);
     const col = r.single ? p.group(model.label(r.items[0].subject, sel).group) : p.plain;
-    roundRect(ctx, area.x, y, area.w, h, 3 * u, col.fill);
+    card(ctx, area.x, y, area.w, h, 3 * u, col.fill);
 
     // Left: the period, with the start and end times above and below it.
     const stacked = Boolean(times) && stackedAll;
@@ -423,17 +517,20 @@ function drawWeek(ctx, c, area, p, family, u) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = p.muted;
-  ctx.font = `700 ${Math.min(3.4 * u, cellH * 0.3, pw * 0.7)}px ${family}`;
-  for (let n = 1; n <= periods; n++) ctx.fillText(String(n), area.x + pw / 2, rowY(n) + cellH / 2);
+  const numSize = Math.min(3.4 * u, cellH * 0.3, pw * 0.7);
+  ctx.font = `700 ${numSize}px ${family}`;
+  withShadow(ctx, p.shadow, numSize, () => {
+    for (let n = 1; n <= periods; n++) ctx.fillText(String(n), area.x + pw / 2, rowY(n) + cellH / 2);
+  });
 
   days.forEach((d, i) => {
     const x = area.x + pw + gap + i * (colW + gap);
     const type = model.dayType(d);
     const hf = fit(ctx, formatShort(d), { maxW: colW, maxH: head * 0.6, size: 3.4 * u, min: 1.8 * u, maxLines: 1, weight: 700, family });
-    drawLines(ctx, hf, x + colW / 2, area.y, { weight: 700, family, color: p.ink, align: "center" });
+    drawLines(ctx, hf, x + colW / 2, area.y, { weight: 700, family, color: p.ink, align: "center", shadow: p.shadow });
     if (type) {
       const tf = fit(ctx, type, { maxW: colW, maxH: head * 0.35, size: 2.4 * u, min: 1.5 * u, maxLines: 1, family });
-      drawLines(ctx, tf, x + colW / 2, area.y + blockH(hf) + 0.3 * u, { family, color: p.muted, align: "center" });
+      drawLines(ctx, tf, x + colW / 2, area.y + blockH(hf) + 0.3 * u, { family, color: p.muted, align: "center", shadow: p.shadow });
     }
     const full = { x, y: top, w: colW, h: rowY(periods) + cellH - top };
     const ev = model.event(d);
@@ -448,7 +545,7 @@ function drawWeek(ctx, c, area, p, family, u) {
       if (r.single) {
         const l = model.label(r.items[0].subject, sel);
         const col = p.group(l.group);
-        roundRect(ctx, x, y, colW, h, 2 * u, col.fill);
+        card(ctx, x, y, colW, h, 2 * u, col.fill);
         const sub = l.detail && l.detailAbbr ? l.detailAbbr : "";
         // The full name when it fits whole; otherwise the short one the week view's narrow
         // columns use.
@@ -466,7 +563,7 @@ function drawWeek(ctx, c, area, p, family, u) {
           ctx.globalAlpha = 1;
         }
       } else {
-        roundRect(ctx, x, y, colW, h, 2 * u, p.plain.fill);
+        card(ctx, x, y, colW, h, 2 * u, p.plain.fill);
         const rows = r.items.map((item) => {
           const l = model.label(item.subject, sel);
           return `${model.keysLabel(item.keys, slot.by)} ${l.short || l.name}`;
@@ -480,6 +577,51 @@ function drawWeek(ctx, c, area, p, family, u) {
       }
     }
   });
+}
+
+/* ---------- Putting it together ---------- */
+
+function paintBackdrop(ctx, { W, H, palette: p, backdrop }) {
+  if (backdrop) ctx.drawImage(backdrop, 0, 0, W, H);
+  else {
+    ctx.fillStyle = p.bg;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+const tintOf = (fill, a) => {
+  const m = /(\d+),\s*(\d+),\s*(\d+)/.exec(fill);
+  return m ? [m[1] / 255, m[2] / 255, m[3] / 255, a] : [1, 1, 1, a];
+};
+
+let measuring = null;
+
+// Draws the picture through `ctx` (set to scale picture pixels to the output): the background,
+// the cards, then the text. Frosted and glass cards are drawn by WebGL (`glass`) over the
+// background, which is passed to it beforehand.
+function composite(ctx, spec, glass) {
+  const see = spec.material !== "solid";
+  try {
+    if (!see || !glass) {
+      paintBackdrop(ctx, spec);
+      sink = see ? { alpha: spec.material === "glass" ? 0.4 : 0.6 } : null;
+      drawPicture(ctx, spec);
+      return;
+    }
+    measuring ||= document.createElement("canvas").getContext("2d");
+    sink = { rects: [] };
+    drawPicture(measuring, spec);
+    const dark = spec.cards === "dark";
+    const a = spec.material === "glass" ? (dark ? 0.46 : 0.42) : dark ? 0.58 : 0.55;
+    const cards = sink.rects.map((r) => ({ ...r, tint: tintOf(r.fill, a) }));
+    const m = ctx.getTransform();
+    const out = glass.render(Math.round(spec.W * m.a), Math.round(spec.H * m.d), spec.W, spec.H, cards, { mode: spec.material, dark });
+    ctx.drawImage(out, 0, 0, spec.W, spec.H);
+    sink = { skip: true };
+    drawPicture(ctx, spec);
+  } finally {
+    sink = null;
+  }
 }
 
 /* ---------- The editor ---------- */
@@ -527,13 +669,103 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     color: validHex(prefs.color) || SWATCHES[0],
     cards: null,
     frame: null,
+    usePhoto: prefs.usePhoto === true,
+    material: MATERIALS.includes(prefs.material) ? prefs.material : "solid",
   };
   st.cards = prefs.cards === "light" || prefs.cards === "dark" ? prefs.cards : cardsFor(st.color);
   st.frame = restoreFrame(prefs.frames?.[key]) || defaultFrame();
 
+  /* The background: a color, or the photo cropped to fill the picture. A blurred copy at an
+     eighth of the size goes to the glass, and tells which colors sit under the timetable. */
+  let photo = null; // a canvas, at least as large as the picture needs
+  let backdrop = null;
+  let blurred = null;
+  let blurData = null;
+  let glass = null;
+  let glassFed = false;
+  const onPhoto = () => st.bg === "custom" && st.usePhoto && Boolean(photo);
+  const material = () => (st.bg === "custom" ? st.material : "solid");
+
+  function buildBackdrop() {
+    backdrop = blurred = blurData = null;
+    glassFed = false;
+    if (!onPhoto() && material() === "solid") return;
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    if (onPhoto()) {
+      const s = Math.max(W / photo.width, H / photo.height);
+      const dw = photo.width * s;
+      const dh = photo.height * s;
+      g.imageSmoothingQuality = "high";
+      g.drawImage(photo, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    } else {
+      g.fillStyle = st.color;
+      g.fillRect(0, 0, W, H);
+    }
+    backdrop = c;
+    let src = c;
+    let w = W;
+    let h = H;
+    while (w > W / 8 + 1) {
+      w = Math.max(1, Math.round(w / 2));
+      h = Math.max(1, Math.round(h / 2));
+      const n = document.createElement("canvas");
+      n.width = w;
+      n.height = h;
+      n.getContext("2d").drawImage(src, 0, 0, w, h);
+      src = n;
+    }
+    const sg = src.getContext("2d");
+    blurData = sg.getImageData(0, 0, w, h);
+    boxBlur(blurData, Math.max(1, Math.round(w / 60)));
+    sg.putImageData(blurData, 0, 0);
+    blurred = src;
+  }
+
+  // The average color of the background under a frame.
+  function colorUnder(f) {
+    const { data, width: w, height: h } = blurData;
+    const x0 = clamp(Math.floor((f.x / W) * w), 0, w - 1);
+    const x1 = clamp(Math.ceil(((f.x + f.w) / W) * w), x0 + 1, w);
+    const y0 = clamp(Math.floor((f.y / H) * h), 0, h - 1);
+    const y1 = clamp(Math.ceil(((f.y + f.h) / H) * h), y0 + 1, h);
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const i = (y * w + x) * 4;
+        r += data[i];
+        g += data[i + 1];
+        b += data[i + 2];
+        n++;
+      }
+    }
+    return toHex(r / n, g / n, b / n);
+  }
+
+  // WebGL, once the cards are see-through; null where it is missing.
+  function feedGlass() {
+    if (material() === "solid" || !backdrop) return null;
+    if (glass === null) glass = createGlass() || false;
+    if (!glass) return null;
+    if (!glassFed) {
+      glass.setBackdrop(backdrop, blurred);
+      glassFed = true;
+    }
+    return glass;
+  }
+
+  // Over a photo the colors follow what lies under the timetable, so they are worked out
+  // again as it moves.
   let palette = null;
   const updatePalette = () => {
-    palette = st.bg === "custom" ? customPalette(st.color, st.cards) : lookPalette(st.bg, hues);
+    if (st.bg !== "custom") palette = lookPalette(st.bg, hues);
+    else if (onPhoto() && blurData) palette = customPalette(colorUnder(st.frame), st.cards, true);
+    else palette = customPalette(st.color, st.cards);
   };
   updatePalette();
 
@@ -546,7 +778,7 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     // Keep only the most recent dozen screens and views.
     const keys = Object.keys(frames);
     for (const k of keys.slice(0, Math.max(0, keys.length - 12))) delete frames[k];
-    savePrefs({ bg: st.bg, color: st.color, cards: st.cards, frames });
+    savePrefs({ bg: st.bg, color: st.color, cards: st.cards, usePhoto: st.usePhoto, material: st.material, frames });
   }
 
   let canShare = false;
@@ -574,9 +806,13 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
         <div class="wp-swatches">
           ${SWATCHES.map((c) => `<button type="button" class="wp-swatch" data-color="${c}" style="--c:${c}" aria-label="${c}" aria-pressed="false"></button>`).join("")}
           <span class="wp-swatch wp-picker"><input type="color" value="${st.color}" aria-label="${esc(t.wpPick)}" title="${esc(t.wpPick)}"></span>
+          <button type="button" class="wp-swatch wp-photo" data-photo aria-pressed="false" aria-label="${esc(t.wpPhoto)}" title="${esc(t.wpPhoto)}">${icons.image(16)}</button>
+          <button type="button" class="wp-swatch wp-drop" data-drop hidden aria-label="${esc(t.wpDrop)}" title="${esc(t.wpDrop)}">${icons.close(14)}</button>
+          <input type="file" accept="image/*" class="wp-file" hidden>
         </div>
       </div>
       <div class="wp-row wp-custom"><span class="wp-label">${esc(t.wpCards)}</span>${seg("cards", t.wpCards, [["light", t.wpLight], ["dark", t.wpDark]])}</div>
+      <div class="wp-row wp-custom"><span class="wp-label">${esc(t.wpMaterial)}</span>${seg("material", t.wpMaterial, [["solid", t.wpSolid], ["frosted", t.wpFrosted], ["glass", t.wpGlass]])}</div>
     </div>
     <div class="wp-stage">
       <div class="wp-board" role="img" aria-label="${esc(t.wallpaper)}">
@@ -611,19 +847,27 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   function syncControls() {
     for (const b of dlg.querySelectorAll('[data-seg="bg"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.bg));
     for (const b of dlg.querySelectorAll('[data-seg="cards"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.cards));
+    for (const b of dlg.querySelectorAll('[data-seg="material"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.material));
     for (const row of dlg.querySelectorAll(".wp-custom")) row.hidden = st.bg !== "custom";
-    let known = false;
+    const photoBtn = $("[data-photo]");
+    photoBtn.setAttribute("aria-pressed", String(onPhoto()));
+    photoBtn.classList.toggle("has-photo", Boolean(photo));
+    photoBtn.style.backgroundImage = thumb ? `url("${thumb}")` : "";
+    $("[data-drop]").hidden = !photo;
+    let known = onPhoto();
     for (const b of dlg.querySelectorAll("[data-color]")) {
-      const on = b.dataset.color === st.color;
+      const on = !onPhoto() && b.dataset.color === st.color;
       known ||= on;
       b.setAttribute("aria-pressed", String(on));
     }
     const picker = $(".wp-picker");
     picker.classList.toggle("is-on", !known);
+    picker.classList.toggle("is-chosen", !onPhoto() && !SWATCHES.includes(st.color));
     picker.style.setProperty("--c", st.color);
     $(".wp-picker input").value = st.color;
   }
   const restyle = () => {
+    buildBackdrop();
     updatePalette();
     syncControls();
     drawNow();
@@ -641,13 +885,69 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     st.cards = b.dataset.v;
     restyle();
   });
+  dlg.querySelector('[data-seg="material"]').addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b || b.dataset.v === st.material) return;
+    st.material = b.dataset.v;
+    restyle();
+  });
   // A new color brings the cards that suit it; they can be switched afterwards.
   const pickColor = (hex) => {
     if (!validHex(hex)) return;
     st.color = validHex(hex);
+    st.usePhoto = false;
     st.cards = cardsFor(st.color);
     restyle();
   };
+  // A photo: chosen once, then picked again like a color. It comes with glass cards, and with
+  // the cards that suit its colors.
+  let thumb = "";
+  const usePhoto = () => {
+    st.usePhoto = true;
+    if (st.material === "solid") st.material = "glass";
+    buildBackdrop();
+    st.cards = cardsFor(colorUnder({ x: 0, y: 0, w: W, h: H }));
+    restyle();
+  };
+  function takePhoto(img) {
+    // Kept no larger than the picture needs.
+    const s = Math.min(1, Math.max(W / img.width, H / img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.width * s));
+    c.height = Math.max(1, Math.round(img.height * s));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    photo = c;
+    const tc = document.createElement("canvas");
+    const ts = 64 / Math.min(c.width, c.height);
+    tc.width = Math.max(1, Math.round(c.width * ts));
+    tc.height = Math.max(1, Math.round(c.height * ts));
+    tc.getContext("2d").drawImage(c, 0, 0, tc.width, tc.height);
+    thumb = tc.toDataURL("image/jpeg", 0.8);
+    return c;
+  }
+  $("[data-photo]").addEventListener("click", () => {
+    if (photo && !onPhoto()) usePhoto();
+    else $(".wp-file").click();
+  });
+  $(".wp-file").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const c = takePhoto(await decode(file));
+      usePhoto();
+      c.toBlob((b) => b && savePhoto(b), "image/jpeg", 0.9);
+    } catch {
+      meta.textContent = t.wpPhotoError;
+    }
+  });
+  $("[data-drop]").addEventListener("click", () => {
+    photo = null;
+    thumb = "";
+    st.usePhoto = false;
+    dropPhoto();
+    restyle();
+  });
   $(".wp-swatches").addEventListener("click", (e) => {
     const b = e.target.closest("[data-color]");
     if (b) pickColor(b.dataset.color);
@@ -658,7 +958,7 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   let k = 1; // screen pixels per picture pixel
   let ready = false; // fonts loaded
   let raf = 0;
-  const spec = () => ({ W, H, frame: st.frame, content, palette, family });
+  const spec = () => ({ W, H, frame: st.frame, content, palette, family, material: material(), cards: st.cards, backdrop });
 
   function placeFrame() {
     const f = st.frame;
@@ -673,9 +973,10 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     cancelAnimationFrame(raf);
     placeFrame();
     if (!ready || !canvas.width) return;
+    if (onPhoto()) updatePalette();
     const g = canvas.getContext("2d");
     g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
-    drawPicture(g, spec());
+    composite(g, spec(), feedGlass());
   }
   const scheduleDraw = () => {
     placeFrame();
@@ -806,7 +1107,8 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     const full = document.createElement("canvas");
     full.width = W;
     full.height = H;
-    drawPicture(full.getContext("2d"), spec());
+    if (onPhoto()) updatePalette();
+    composite(full.getContext("2d"), spec(), feedGlass());
     const blob = await new Promise((resolve, reject) =>
       full.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob"))), "image/png"),
     );
@@ -866,6 +1168,8 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     clearTimeout(makeTimer);
     if (made) URL.revokeObjectURL(made.url);
     made = null;
+    if (glass) glass.destroy();
+    glass = null;
     dlg.innerHTML = "";
     dlg.onclose = null;
   };
@@ -888,8 +1192,18 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     ? Promise.all([400, 700].map((w) => document.fonts.load(`${w} 16px ${family}`, text).catch(() => {})))
     : Promise.resolve();
   fontsIn = Promise.race([fonts, new Promise((r) => setTimeout(r, 2500))]);
-  fontsIn.then(() => {
+  // The saved photo, if any, is read in alongside.
+  const photoIn = loadPhoto()
+    .then(async (blob) => {
+      if (blob && dlg.open) takePhoto(await decode(blob));
+    })
+    .catch(() => {});
+  Promise.all([fontsIn, photoIn]).then(() => {
     if (!dlg.open) return;
+    if (!photo) st.usePhoto = false;
+    buildBackdrop();
+    updatePalette();
+    syncControls();
     ready = true;
     drawNow();
     makeSoon();
