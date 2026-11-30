@@ -1,12 +1,20 @@
-// A PNG of the shown day or week, sized for this device's screen, to use as a wallpaper.
-// Drawn straight onto a canvas in the page's current colors. On a phone the timetable sits
-// between the lock screen's clock (top) and its buttons (bottom), in text large enough to read
-// at a glance.
+// The wallpaper editor. The shown day or week is drawn on a picture the size of this screen,
+// inside a frame the user moves and resizes to suit their lock screen or desktop (where the
+// clock, widgets and buttons sit differs from one device to the next), on a light, dark or
+// custom background, and saved as a PNG. The choices are kept for the next time.
 import { lang, t } from "./i18n.js";
-import { formatLong, formatShort } from "./format.js";
-import { weekRange } from "./views.js";
+import { formatLong, formatShort, mondayOf } from "./format.js";
+import { icons } from "./icons.js";
+import { esc, weekRange } from "./views.js";
 
 const MAX_SIDE = 4096;
+const PREFS = "tt:wallpaper";
+const GROUPS = ["kokugo", "math", "english", "social", "science", "info", "pe", "other"];
+// Custom backgrounds offered next to the system color picker: three dark, three light.
+const SWATCHES = ["#1f2a44", "#2e3b33", "#3a2e3d", "#dce8f2", "#f6dfe4", "#efe6d6"];
+// The frame is drawn this far (screen px) outside the timetable, so its line never covers text.
+const OUTSET = 4;
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 // The screen in device pixels. Phones are always drawn upright, since their wallpapers are.
 export function wallpaperSize() {
@@ -26,36 +34,124 @@ export function wallpaperSize() {
   return { width: W, height: H };
 }
 
-/* ---------- Colors and type, read from the page ---------- */
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const validHex = (s) => (typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : null);
 
-function palette() {
-  const root = getComputedStyle(document.documentElement);
-  const v = (name) => root.getPropertyValue(name).trim();
+/* ---------- Settings kept between visits ---------- */
+
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS) || "{}");
+    return p && typeof p === "object" ? p : {};
+  } catch {
+    return {};
+  }
+}
+
+function savePrefs(p) {
+  try {
+    localStorage.setItem(PREFS, JSON.stringify(p));
+  } catch {
+    /* storage blocked: the choices last for this visit only */
+  }
+}
+
+/* ---------- Colors ---------- */
+
+// sRGB to and from OKLCH, so a custom palette can keep one hue at even steps of lightness.
+const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const fromLinear = (c) => Math.round(clamp(c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055, 0, 1) * 255);
+
+function hexToOklch(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => toLinear(v / 255));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return { L, C: Math.hypot(A, B), h: Math.atan2(B, A) };
+}
+
+function oklch(L, C, h) {
+  const A = C * Math.cos(h);
+  const B = C * Math.sin(h);
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const r = fromLinear(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  const g = fromLinear(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  const b = fromLinear(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+// Light cards (with dark text) suit a light background, dark cards a dark one.
+const cardsFor = (hex) => (hexToOklch(hex).L > 0.6 ? "light" : "dark");
+
+// The page's own light and dark looks (:root in style.css), on white and on black.
+const LOOKS = {
+  light: { bg: "#ffffff", ink: "#1d1d1f", muted: "#6b6b70", surface: "#f4f4f5", line: "#dedee1", tintS: 62, tintL: 92, textL: 27 },
+  dark: { bg: "#000000", ink: "#f2f2f3", muted: "#a1a1a6", surface: "#1f1f22", line: "#333337", tintS: 24, tintL: 23, textL: 86 },
+};
+
+// Each subject family's hue and strength, from the .g-* rules in style.css.
+function familyHues() {
   const probe = document.createElement("div");
-  probe.style.cssText = "position:absolute;left:-9999px;top:0;visibility:hidden";
+  probe.hidden = true;
   document.body.append(probe);
-  const cache = {};
-  const group = (g) => {
-    if (!cache[g]) {
-      probe.className = `wk-cell g-${g}`;
-      const cs = getComputedStyle(probe);
-      cache[g] = { fill: cs.backgroundColor, ink: cs.color };
-    }
-    return cache[g];
-  };
-  const colors = {
-    bg: v("--bg") || "#fff",
-    ink: v("--ink") || "#1d1d1f",
-    muted: v("--muted") || "#6b6b70",
-    surface: v("--surface") || "#f4f4f5",
-    line: v("--line") || "#dedee1",
-    today: v("--today") || "#df3640",
-    group,
-  };
-  // Read every group now, so the probe can go.
-  ["kokugo", "math", "english", "social", "science", "info", "pe", "other"].forEach(group);
+  const out = {};
+  for (const g of GROUPS) {
+    probe.className = `g-${g}`;
+    const cs = getComputedStyle(probe);
+    out[g] = { h: parseFloat(cs.getPropertyValue("--h")) || 0, s: parseFloat(cs.getPropertyValue("--s")) || 0 };
+  }
   probe.remove();
-  return colors;
+  return out;
+}
+
+// A palette: the background, the heading's ink and muted ink on it, the dashed line around a
+// day without lessons, `plain` cards (events, and lessons listed for every class) and the
+// card for each subject family.
+function lookPalette(name, hues) {
+  const k = LOOKS[name];
+  const groups = {};
+  for (const g of GROUPS) {
+    const { h, s } = hues[g];
+    groups[g] = { fill: `hsl(${h}, ${k.tintS * s}%, ${k.tintL}%)`, ink: `hsl(${h}, ${55 * s}%, ${k.textL}%)` };
+  }
+  return {
+    bg: k.bg,
+    ink: k.ink,
+    muted: k.muted,
+    line: k.line,
+    plain: { fill: k.surface, ink: k.ink },
+    group: (g) => groups[g] || groups.other,
+  };
+}
+
+// Everything in the background's hue: the heading in a dark or light shade of it, whichever
+// reads better on the background, and every lesson on the same card, light with dark text or
+// dark with light text as chosen.
+function customPalette(hex, cards) {
+  const { L, C, h } = hexToOklch(hex);
+  const chroma = (k, max) => Math.min(C * k, max);
+  const inkL = L > 0.6 ? 0.24 : 0.97;
+  let fillL;
+  if (cards === "light") fillL = L >= 0.9 ? L - 0.07 : L >= 0.75 ? Math.min(0.985, L + 0.07) : 0.93;
+  else fillL = L <= 0.4 ? L + 0.08 : Math.min(0.3, L - 0.12);
+  const card =
+    cards === "light"
+      ? { fill: oklch(fillL, chroma(0.6, 0.06), h), ink: oklch(0.3, chroma(1, 0.09), h) }
+      : { fill: oklch(fillL, chroma(0.7, 0.06), h), ink: oklch(0.95, chroma(0.35, 0.03), h) };
+  return {
+    bg: hex,
+    ink: oklch(inkL, inkL < 0.5 ? chroma(1, 0.08) : chroma(0.3, 0.025), h),
+    muted: oklch(L + (inkL - L) * 0.75, chroma(0.7, 0.06), h),
+    line: oklch(L + (inkL - L) * 0.3, chroma(0.8, 0.06), h),
+    plain: card,
+    group: () => card,
+  };
 }
 
 const fontFamily = () => getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
@@ -90,24 +186,37 @@ function wrap(ctx, text, maxW) {
   return lines;
 }
 
-// The largest size from `size` down to `min` at which the text fits in maxW × maxH, wrapped
-// onto at most maxLines lines. Below `min` the last line is cut with an ellipsis.
+// The largest size between `min` and `size` at which the text fits in maxW × maxH on at most
+// maxLines lines. When even `min` needs more lines, the last one is cut with an ellipsis.
 function fit(ctx, text, { maxW, maxH, size, min, maxLines = 2, weight = 400, family, lh = 1.22 }) {
-  let s = size;
-  for (;;) {
+  const at = (s) => {
     ctx.font = `${weight} ${s}px ${family}`;
     const room = Math.max(1, Math.min(maxLines, Math.floor(maxH / (s * lh))));
     const lines = wrap(ctx, text, maxW);
-    if (lines.length <= room) return { size: s, lines, lh };
-    if (s * 0.94 < min) {
-      const kept = lines.slice(0, room);
-      let last = kept[room - 1];
-      while (last.length > 1 && ctx.measureText(`${last}…`).width > maxW) last = last.slice(0, -1);
-      kept[room - 1] = `${last}…`;
-      return { size: s, lines: kept, lh };
-    }
-    s *= 0.94;
+    return { size: s, lines, lh, room, ok: lines.length <= room };
+  };
+  min = Math.min(min, size);
+  const top = at(size);
+  if (top.ok) return top;
+  const low = at(min);
+  if (!low.ok) {
+    const kept = low.lines.slice(0, low.room);
+    let last = kept[kept.length - 1];
+    while (last.length > 1 && ctx.measureText(`${last}…`).width > maxW) last = last.slice(0, -1);
+    kept[kept.length - 1] = `${last}…`;
+    return { size: min, lines: kept, lh };
   }
+  let best = low;
+  let lo = min;
+  let hi = size;
+  for (let i = 0; i < 6; i++) {
+    const r = at((lo + hi) / 2);
+    if (r.ok) {
+      best = r;
+      lo = r.size;
+    } else hi = r.size;
+  }
+  return best;
 }
 
 function drawLines(ctx, f, x, y, { weight = 400, family, color, align = "left" }) {
@@ -129,7 +238,7 @@ function fitsWhole(ctx, f, text, maxW, family) {
 }
 
 function roundRect(ctx, x, y, w, h, r, fill, stroke) {
-  r = Math.min(r, w / 2, h / 2);
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
   else {
@@ -157,94 +266,79 @@ function roundRect(ctx, x, y, w, h, r, fill, stroke) {
 const periodText = (periods) =>
   periods.length === 1 ? String(periods[0]) : `${periods[0]}–${periods[periods.length - 1]}`;
 
-/* ---------- The picture ---------- */
+/* ---------- The timetable in its frame ---------- */
 
-export async function renderWallpaper({ model, sel, view, date, summary }) {
-  await document.fonts?.ready;
-  const { width: W, height: H } = wallpaperSize();
-  const canvas = document.createElement("canvas");
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext("2d");
-  const c = palette();
-  const family = fontFamily();
-  ctx.fillStyle = c.bg;
-  ctx.fillRect(0, 0, W, H);
-
-  // Where the timetable goes. Upright screens keep the top third for the lock screen's clock
-  // and the bottom for its buttons and the Home bar; wide screens just keep a margin.
-  const portrait = H >= W;
-  const u = Math.min(W, H) / 100; // one hundredth of the short side
-  let box;
-  if (portrait) {
-    const top = H * 0.34;
-    const bottom = H * 0.13;
-    box = { x: 6 * u, y: top, w: W - 12 * u, h: H - top - bottom };
-  } else {
-    const m = 7 * u;
-    const w = view === "week" ? W - 2 * m : Math.min(W - 2 * m, (H - 2 * m) * 1.15);
-    box = { x: (W - w) / 2, y: m, w, h: H - 2 * m };
-  }
-
-  // Heading: the date (or week), and who the timetable is for.
+// What the picture shows.
+function contentOf({ model, sel, view, date, summary }) {
   const days = view === "week" ? weekRange(model, date) : [date];
-  const title =
-    view === "week" ? `${formatShort(days[0])} – ${formatShort(days[days.length - 1])}` : formatLong(date);
+  const title = view === "week" ? `${formatShort(days[0])} – ${formatShort(days[days.length - 1])}` : formatLong(date);
   const type = view === "week" ? "" : model.dayType(date);
-  const titleF = fit(ctx, type ? `${title}  ${type}` : title, { maxW: box.w, maxH: 12 * u, size: 6.2 * u, min: 4 * u, maxLines: 1, weight: 700, family });
-  let y = box.y;
-  y += drawLines(ctx, titleF, box.x, y, { weight: 700, family, color: c.ink });
-  if (summary) {
-    const sumF = fit(ctx, summary, { maxW: box.w, maxH: 8 * u, size: 3.4 * u, min: 2.6 * u, maxLines: 1, family });
+  let periods = 6;
+  for (const d of days) for (const s of model.day(d)?.slots || []) periods = Math.max(periods, ...s.periods);
+  return { model, sel, view, date, days, heading: type ? `${title}  ${type}` : title, summary, periods };
+}
+
+// Sizes are in units of the frame: the timetable's natural shape is 88 units wide and this
+// many tall. A frame of another shape keeps the text at the size that fits both ways and
+// stretches the rows or columns to fill it.
+function naturalHeight(c) {
+  let h = 6.2 * 1.22 + 3.2;
+  if (c.summary) h += 0.8 + 3.4 * 1.22;
+  if (c.view === "week") return h + 7.5 + c.periods * 14 + (c.periods - 1) * 0.9;
+  if (c.model.event(c.date)) return h + 40;
+  const slots = c.model.day(c.date)?.slots || [];
+  if (!slots.length) return h + 24;
+  return h + slots.reduce((a, s) => a + 19 * (1 + 0.35 * (s.periods.length - 1)), 0) + 1.8 * (slots.length - 1);
+}
+
+// The whole picture: the background, then the timetable filling the frame.
+function drawPicture(ctx, { W, H, frame: f, content: c, palette: p, family }) {
+  ctx.fillStyle = p.bg;
+  ctx.fillRect(0, 0, W, H);
+  const u = Math.min(f.w / 88, f.h / naturalHeight(c));
+  const tf = fit(ctx, c.heading, { maxW: f.w, maxH: 12 * u, size: 6.2 * u, min: 3 * u, maxLines: 1, weight: 700, family });
+  let y = f.y + drawLines(ctx, tf, f.x, f.y, { weight: 700, family, color: p.ink });
+  if (c.summary) {
+    const sf = fit(ctx, c.summary, { maxW: f.w, maxH: 8 * u, size: 3.4 * u, min: 2.2 * u, maxLines: 1, family });
     y += 0.8 * u;
-    y += drawLines(ctx, sumF, box.x, y, { family, color: c.muted });
+    y += drawLines(ctx, sf, f.x, y, { family, color: p.muted });
   }
   y += 3.2 * u;
-  const area = { x: box.x, y, w: box.w, h: box.y + box.h - y };
-
-  if (view === "week") drawWeek(ctx, { model, sel, days, area, c, family, u });
-  else drawDay(ctx, { model, sel, date, area, c, family, u });
-
-  const blob = await new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"),
-  );
-  return { blob, width: W, height: H };
+  const area = { x: f.x, y, w: f.w, h: Math.max(u, f.y + f.h - y) };
+  if (c.view === "week") drawWeek(ctx, c, area, p, family, u);
+  else drawDay(ctx, c, area, p, family, u);
 }
 
-function drawNote(ctx, text, { x, y, w, h }, c, family, u) {
-  roundRect(ctx, x, y, w, h, 3 * u, null, { color: c.line, width: Math.max(2, 0.4 * u), dash: [1.6 * u, 1.2 * u] });
-  const f = fit(ctx, text, { maxW: w - 4 * u, maxH: h - 4 * u, size: 4.6 * u, min: 2.4 * u, maxLines: 4, family });
-  drawLines(ctx, f, x + w / 2, y + (h - blockH(f)) / 2, { family, color: c.muted, align: "center" });
+function drawNote(ctx, text, { x, y, w, h }, p, family, u) {
+  roundRect(ctx, x, y, w, h, 3 * u, null, { color: p.line, width: Math.max(2, 0.4 * u), dash: [1.6 * u, 1.2 * u] });
+  const f = fit(ctx, text, { maxW: w - 4 * u, maxH: h - 4 * u, size: 4.6 * u, min: 2.2 * u, maxLines: 4, family });
+  drawLines(ctx, f, x + w / 2, y + (h - blockH(f)) / 2, { family, color: p.muted, align: "center" });
 }
 
-function drawEvent(ctx, ev, { x, y, w, h }, c, family, u, { vertical = false } = {}) {
-  roundRect(ctx, x, y, w, h, 3 * u, c.surface);
+function drawEvent(ctx, ev, { x, y, w, h }, p, family, u, { vertical = false } = {}) {
+  roundRect(ctx, x, y, w, h, 3 * u, p.plain.fill);
   const pad = Math.min(3.5 * u, w * 0.12);
   const tf = fit(ctx, ev[lang], { maxW: w - 2 * pad, maxH: h - 2 * pad, size: (vertical ? 3.6 : 5.4) * u, min: 2.2 * u, maxLines: vertical ? 8 : 3, weight: 700, family });
   let ty = y + pad;
-  ty += drawLines(ctx, tf, x + pad, ty, { weight: 700, family, color: c.ink });
-  if (ev.note && !vertical) {
+  ty += drawLines(ctx, tf, x + pad, ty, { weight: 700, family, color: p.plain.ink });
+  if (ev.note && !vertical && y + h - pad - ty > 3 * u) {
     const nf = fit(ctx, ev.note[lang], { maxW: w - 2 * pad, maxH: y + h - pad - ty - u, size: 3.6 * u, min: 2.4 * u, maxLines: 6, family });
-    drawLines(ctx, nf, x + pad, ty + 1.2 * u, { family, color: c.muted });
+    ctx.globalAlpha = 0.75;
+    drawLines(ctx, nf, x + pad, ty + 1.2 * u, { family, color: p.plain.ink });
+    ctx.globalAlpha = 1;
   }
 }
 
 /* One day: a row per lesson, as in the day view. */
-function drawDay(ctx, { model, sel, date, area, c, family, u }) {
+function drawDay(ctx, c, area, p, family, u) {
+  const { model, sel, date } = c;
   const ev = model.event(date);
-  if (ev) {
-    drawEvent(ctx, ev, { ...area, h: Math.min(area.h, 40 * u) }, c, family, u);
-    return;
-  }
-  const entry = model.day(date);
-  if (!entry || !entry.slots.length) {
-    drawNote(ctx, t.noClasses, { ...area, h: Math.min(area.h, 24 * u) }, c, family, u);
-    return;
-  }
-  const slots = entry.slots;
+  if (ev) return drawEvent(ctx, ev, area, p, family, u);
+  const slots = model.day(date)?.slots || [];
+  if (!slots.length) return drawNote(ctx, t.noClasses, area, p, family, u);
   const gap = 1.8 * u;
   const weights = slots.map((s) => 1 + 0.35 * (s.periods.length - 1));
-  const unit = Math.min((area.h - gap * (slots.length - 1)) / weights.reduce((a, b) => a + b, 0), 21 * u);
+  const unit = Math.max(u, (area.h - gap * (slots.length - 1)) / weights.reduce((a, b) => a + b, 0));
   const side = Math.min(area.w * 0.24, 22 * u);
   const pad = 3 * u;
   // Times above and below the period when the shortest row has room for them, else beside
@@ -255,43 +349,42 @@ function drawDay(ctx, { model, sel, date, area, c, family, u }) {
     const h = unit * weights[i];
     const r = model.resolve(slot, sel);
     const times = model.times(date, slot.periods);
-    const single = r.single;
-    const col = single ? c.group(model.label(r.items[0].subject, sel).group) : { fill: c.surface, ink: c.ink };
+    const col = r.single ? p.group(model.label(r.items[0].subject, sel).group) : p.plain;
     roundRect(ctx, area.x, y, area.w, h, 3 * u, col.fill);
 
-    // Left: the period, with the start and end times above and below it. A short row (on a
-    // wide screen) keeps only the period there and puts the times under the subject.
-    const tSize = Math.min(3.1 * u, h * 0.17);
+    // Left: the period, with the start and end times above and below it.
     const stacked = Boolean(times) && stackedAll;
+    const tSize = Math.min(3.1 * u, h * 0.17);
     const pSize = Math.min(7.4 * u, h * (stacked ? 0.4 : 0.55));
-    ctx.textBaseline = "top";
+    const px = area.x + pad;
     ctx.textAlign = "left";
     ctx.fillStyle = col.ink;
-    const px = area.x + pad;
     if (stacked) {
       ctx.globalAlpha = 0.8;
       ctx.font = `400 ${tSize}px ${family}`;
+      ctx.textBaseline = "top";
       ctx.fillText(times[0], px, y + pad * 0.8);
       ctx.textBaseline = "bottom";
       ctx.fillText(times[1], px, y + h - pad * 0.8);
       ctx.globalAlpha = 1;
     }
-    ctx.font = `700 ${pSize}px ${family}`;
-    ctx.textBaseline = "middle";
     const pf = fit(ctx, periodText(slot.periods), { maxW: side - pad, maxH: pSize * 1.3, size: pSize, min: pSize * 0.6, maxLines: 1, weight: 700, family });
     ctx.font = `700 ${pf.size}px ${family}`;
+    ctx.fillStyle = col.ink;
+    ctx.textBaseline = "middle";
     ctx.fillText(pf.lines[0], px, y + h / 2);
 
-    // Right: the subject, and under it the detail and the room.
+    // Right: the subject, and under it the detail and the room (and the times, if they are
+    // not on the left).
     const sx = area.x + side + pad;
     const sw = area.w - side - 2 * pad;
     const inner = h - 2 * pad;
-    if (single) {
+    if (r.single) {
       const item = r.items[0];
       const l = model.label(item.subject, sel);
       const sub = [times && !stacked ? `${times[0]}–${times[1]}` : "", l.detail, item.room ? t.room(item.room) : ""].filter(Boolean).join("  ");
-      const nf = fit(ctx, l.name, { maxW: sw, maxH: sub ? inner * 0.66 : inner, size: Math.min(7 * u, h * 0.36), min: 3.4 * u, maxLines: 2, weight: 700, family });
-      const df = sub ? fit(ctx, sub, { maxW: sw, maxH: inner - blockH(nf), size: Math.min(3.6 * u, nf.size * 0.6), min: 2.4 * u, maxLines: 1, family }) : null;
+      const nf = fit(ctx, l.name, { maxW: sw, maxH: sub ? inner * 0.66 : inner, size: Math.min(7 * u, h * 0.36), min: 3 * u, maxLines: 2, weight: 700, family });
+      const df = sub ? fit(ctx, sub, { maxW: sw, maxH: inner - blockH(nf), size: Math.min(3.6 * u, nf.size * 0.6), min: 2.2 * u, maxLines: 1, family }) : null;
       const total = blockH(nf) + (df ? 0.6 * u + blockH(df) : 0);
       let ty = y + (h - total) / 2;
       ty += drawLines(ctx, nf, sx, ty, { weight: 700, family, color: col.ink });
@@ -307,7 +400,8 @@ function drawDay(ctx, { model, sel, date, area, c, family, u }) {
       let ty = y + (h - rows.length * size * 1.25) / 2;
       for (const row of rows) {
         const f = fit(ctx, row, { maxW: sw, maxH: size * 1.3, size, min: size * 0.7, maxLines: 1, family });
-        ty += drawLines(ctx, f, sx, ty, { family, color: c.ink }) + (size * 1.25 - blockH(f));
+        drawLines(ctx, f, sx, ty, { family, color: col.ink });
+        ty += size * 1.25;
       }
     }
     y += h + gap;
@@ -315,43 +409,36 @@ function drawDay(ctx, { model, sel, date, area, c, family, u }) {
 }
 
 /* One week: a column per day and a row per period, as in the week view. */
-function drawWeek(ctx, { model, sel, days, area, c, family, u }) {
-  let maxP = 0;
-  for (const d of days) for (const s of model.day(d)?.slots || []) maxP = Math.max(maxP, ...s.periods);
-  maxP = Math.max(maxP, 6);
-  const gap = Math.max(2, 0.9 * u);
+function drawWeek(ctx, c, area, p, family, u) {
+  const { model, sel, days, periods } = c;
+  const gap = Math.max(1, 0.9 * u);
   const head = 7.5 * u;
   const pw = 4.8 * u;
   const colW = (area.w - pw - gap * days.length) / days.length;
-  const rowH = (area.h - head - gap * (maxP - 1)) / maxP;
-  const cellH = Math.min(rowH, 30 * u);
+  const cellH = Math.max(u, (area.h - head - gap * (periods - 1)) / periods);
   const top = area.y + head;
-  const rowY = (p) => top + (p - 1) * (cellH + gap);
-  const today = new Date();
-  const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const rowY = (n) => top + (n - 1) * (cellH + gap);
 
   // Period numbers down the left.
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = c.muted;
-  ctx.font = `700 ${Math.min(3.4 * u, cellH * 0.3)}px ${family}`;
-  for (let p = 1; p <= maxP; p++) ctx.fillText(String(p), area.x + pw / 2, rowY(p) + cellH / 2);
+  ctx.fillStyle = p.muted;
+  ctx.font = `700 ${Math.min(3.4 * u, cellH * 0.3, pw * 0.7)}px ${family}`;
+  for (let n = 1; n <= periods; n++) ctx.fillText(String(n), area.x + pw / 2, rowY(n) + cellH / 2);
 
   days.forEach((d, i) => {
     const x = area.x + pw + gap + i * (colW + gap);
-    const isToday = d === todayISO;
-    const label = formatShort(d);
     const type = model.dayType(d);
-    const hf = fit(ctx, label, { maxW: colW, maxH: head * 0.6, size: 3.4 * u, min: 2 * u, maxLines: 1, weight: 700, family });
-    drawLines(ctx, hf, x + colW / 2, area.y, { weight: 700, family, color: isToday ? c.today : c.ink, align: "center" });
+    const hf = fit(ctx, formatShort(d), { maxW: colW, maxH: head * 0.6, size: 3.4 * u, min: 1.8 * u, maxLines: 1, weight: 700, family });
+    drawLines(ctx, hf, x + colW / 2, area.y, { weight: 700, family, color: p.ink, align: "center" });
     if (type) {
-      const tf = fit(ctx, type, { maxW: colW, maxH: head * 0.35, size: 2.4 * u, min: 1.6 * u, maxLines: 1, family });
-      drawLines(ctx, tf, x + colW / 2, area.y + blockH(hf) + 0.3 * u, { family, color: c.muted, align: "center" });
+      const tf = fit(ctx, type, { maxW: colW, maxH: head * 0.35, size: 2.4 * u, min: 1.5 * u, maxLines: 1, family });
+      drawLines(ctx, tf, x + colW / 2, area.y + blockH(hf) + 0.3 * u, { family, color: p.muted, align: "center" });
     }
-    const full = { x, y: top, w: colW, h: rowY(maxP) + cellH - top };
+    const full = { x, y: top, w: colW, h: rowY(periods) + cellH - top };
     const ev = model.event(d);
-    if (ev) return drawEvent(ctx, ev, full, c, family, u, { vertical: true });
-    if (!model.hasEntry(d)) return drawNote(ctx, t.noClasses, full, c, family, u);
+    if (ev) return drawEvent(ctx, ev, full, p, family, u, { vertical: true });
+    if (!model.hasEntry(d)) return drawNote(ctx, t.noClasses, full, p, family, u);
 
     for (const slot of model.day(d).slots) {
       const y = rowY(slot.periods[0]);
@@ -359,9 +446,8 @@ function drawWeek(ctx, { model, sel, days, area, c, family, u }) {
       const r = model.resolve(slot, sel);
       const pad = Math.min(1.6 * u, colW * 0.08);
       if (r.single) {
-        const item = r.items[0];
-        const l = model.label(item.subject, sel);
-        const col = c.group(l.group);
+        const l = model.label(r.items[0].subject, sel);
+        const col = p.group(l.group);
         roundRect(ctx, x, y, colW, h, 2 * u, col.fill);
         const sub = l.detail && l.detailAbbr ? l.detailAbbr : "";
         // The full name when it fits whole; otherwise the short one the week view's narrow
@@ -369,8 +455,8 @@ function drawWeek(ctx, { model, sel, days, area, c, family, u }) {
         const box = { maxW: colW - 2 * pad, maxH: (h - 2 * pad) * (sub ? 0.7 : 1), maxLines: 2, weight: 700, family };
         const size = Math.min(4.2 * u, colW * 0.24);
         let nf = fit(ctx, l.name, { ...box, size, min: size * 0.75 });
-        if (!fitsWhole(ctx, nf, l.name, box.maxW, family)) nf = fit(ctx, l.short || l.name, { ...box, size, min: 2 * u, maxLines: 3 });
-        const df = sub ? fit(ctx, sub, { maxW: colW - 2 * pad, maxH: h - 2 * pad - blockH(nf), size: nf.size * 0.7, min: 1.6 * u, maxLines: 1, family }) : null;
+        if (!fitsWhole(ctx, nf, l.name, box.maxW, family)) nf = fit(ctx, l.short || l.name, { ...box, size, min: 1.8 * u, maxLines: 3 });
+        const df = sub ? fit(ctx, sub, { maxW: colW - 2 * pad, maxH: h - 2 * pad - blockH(nf), size: nf.size * 0.7, min: 1.5 * u, maxLines: 1, family }) : null;
         const total = blockH(nf) + (df ? 0.3 * u + blockH(df) : 0);
         let ty = y + (h - total) / 2;
         ty += drawLines(ctx, nf, x + colW / 2, ty, { weight: 700, family, color: col.ink, align: "center" });
@@ -380,15 +466,432 @@ function drawWeek(ctx, { model, sel, days, area, c, family, u }) {
           ctx.globalAlpha = 1;
         }
       } else {
-        roundRect(ctx, x, y, colW, h, 2 * u, c.surface);
-        const rows = r.items.map((item) => `${model.keysLabel(item.keys, slot.by)} ${model.label(item.subject, sel).short || model.label(item.subject, sel).name}`);
+        roundRect(ctx, x, y, colW, h, 2 * u, p.plain.fill);
+        const rows = r.items.map((item) => {
+          const l = model.label(item.subject, sel);
+          return `${model.keysLabel(item.keys, slot.by)} ${l.short || l.name}`;
+        });
         const size = Math.min(2.4 * u, (h - 2 * pad) / rows.length / 1.2);
         let ty = y + pad;
         for (const row of rows) {
           const f = fit(ctx, row, { maxW: colW - 2 * pad, maxH: size * 1.25, size, min: size * 0.7, maxLines: 1, family });
-          ty += drawLines(ctx, f, x + pad, ty, { family, color: c.ink });
+          ty += drawLines(ctx, f, x + pad, ty, { family, color: p.plain.ink });
         }
       }
     }
+  });
+}
+
+/* ---------- The editor ---------- */
+
+export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
+  const { width: W, height: H } = wallpaperSize();
+  const content = contentOf({ model, sel, view, date, summary });
+  const family = fontFamily();
+  const hues = familyHues();
+  const prefs = loadPrefs();
+  const key = `${view} ${W}x${H}`;
+  const root = document.documentElement.dataset.theme;
+  const pageDark = root === "dark" || (root !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const fileName = `tokuhen-${view === "week" ? `week-${mondayOf(date)}` : date}.png`;
+  const minW = Math.min(W, H) * 0.2;
+  const minH = Math.min(W, H) * 0.14;
+
+  // Where the timetable goes at first: on an upright screen, below the lock screen's clock (the
+  // top third) and above its buttons; on a wide one, inside a margin.
+  function defaultFrame() {
+    const aspect = 88 / naturalHeight(content);
+    const portrait = H >= W;
+    const m = 0.07 * Math.min(W, H);
+    const region = portrait ? { x: 0.06 * W, y: 0.34 * H, w: 0.88 * W, h: 0.53 * H } : { x: m, y: m, w: W - 2 * m, h: H - 2 * m };
+    if (!portrait && view === "week") return region;
+    let w = region.w;
+    let h = w / aspect;
+    if (h > region.h) {
+      h = region.h;
+      w = h * aspect;
+    }
+    return { x: region.x + (region.w - w) / 2, y: portrait ? region.y : region.y + (region.h - h) / 2, w, h };
+  }
+
+  // A frame saved as fractions of the picture, kept inside it.
+  function restoreFrame(a) {
+    if (!Array.isArray(a) || a.length !== 4 || !a.every((v) => Number.isFinite(v))) return null;
+    const w = clamp(a[2] * W, minW, W);
+    const h = clamp(a[3] * H, minH, H);
+    return { x: clamp(a[0] * W, 0, W - w), y: clamp(a[1] * H, 0, H - h), w, h };
+  }
+
+  const st = {
+    bg: ["light", "dark", "custom"].includes(prefs.bg) ? prefs.bg : pageDark ? "dark" : "light",
+    color: validHex(prefs.color) || SWATCHES[0],
+    cards: null,
+    frame: null,
+  };
+  st.cards = prefs.cards === "light" || prefs.cards === "dark" ? prefs.cards : cardsFor(st.color);
+  st.frame = restoreFrame(prefs.frames?.[key]) || defaultFrame();
+
+  let palette = null;
+  const updatePalette = () => {
+    palette = st.bg === "custom" ? customPalette(st.color, st.cards) : lookPalette(st.bg, hues);
+  };
+  updatePalette();
+
+  function persist() {
+    const p = loadPrefs();
+    const frames = p.frames && typeof p.frames === "object" ? p.frames : {};
+    delete frames[key];
+    const f = st.frame;
+    frames[key] = [f.x / W, f.y / H, f.w / W, f.h / H].map((v) => Math.round(v * 10000) / 10000);
+    // Keep only the most recent dozen screens and views.
+    const keys = Object.keys(frames);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 12))) delete frames[k];
+    savePrefs({ bg: st.bg, color: st.color, cards: st.cards, frames });
+  }
+
+  let canShare = false;
+  try {
+    canShare =
+      matchMedia("(pointer: coarse)").matches &&
+      Boolean(navigator.canShare?.({ files: [new File([new Blob()], "t.png", { type: "image/png" })] }));
+  } catch {
+    canShare = false;
+  }
+
+  const seg = (id, name, values) =>
+    `<div class="segmented wp-seg" role="group" aria-label="${esc(name)}" data-seg="${id}">
+      ${values.map(([v, label]) => `<button type="button" data-v="${v}" aria-pressed="false">${esc(label)}</button>`).join("")}
+    </div>`;
+  dlg.className = `sheet wallpaper-sheet${W > H ? " is-wide" : ""}`;
+  dlg.innerHTML = `
+    <div class="sheet-head">
+      <div><h2>${esc(t.wallpaperTitle)}</h2><p class="wp-size">${esc(t.wpSize(W, H))}</p></div>
+      <button type="button" class="icon-btn" data-close aria-label="${esc(t.close)}">${icons.close()}</button>
+    </div>
+    <div class="wp-controls">
+      <div class="wp-row"><span class="wp-label">${esc(t.wpBackground)}</span>${seg("bg", t.wpBackground, [["light", t.wpLight], ["dark", t.wpDark], ["custom", t.wpCustom]])}</div>
+      <div class="wp-row wp-custom"><span class="wp-label">${esc(t.wpColor)}</span>
+        <div class="wp-swatches">
+          ${SWATCHES.map((c) => `<button type="button" class="wp-swatch" data-color="${c}" style="--c:${c}" aria-label="${c}" aria-pressed="false"></button>`).join("")}
+          <span class="wp-swatch wp-picker"><input type="color" value="${st.color}" aria-label="${esc(t.wpPick)}" title="${esc(t.wpPick)}"></span>
+        </div>
+      </div>
+      <div class="wp-row wp-custom"><span class="wp-label">${esc(t.wpCards)}</span>${seg("cards", t.wpCards, [["light", t.wpLight], ["dark", t.wpDark]])}</div>
+    </div>
+    <div class="wp-stage">
+      <div class="wp-board" role="img" aria-label="${esc(t.wallpaper)}">
+        <canvas class="wp-canvas" aria-hidden="true"></canvas>
+        <div class="wp-guide" hidden></div>
+        <div class="wp-frame" tabindex="0" role="group" aria-label="${esc(t.wpFrame)}">
+          ${HANDLES.map((h) => `<span class="wp-handle wp-${h}" data-h="${h}"></span>`).join("")}
+        </div>
+      </div>
+      <div class="wp-result" hidden>
+        <img alt="${esc(t.wallpaper)}">
+        <p>${esc(t.wallpaperHint)}</p>
+        <button type="button" class="text-btn" data-back>${esc(t.wpBack)}</button>
+      </div>
+    </div>
+    <p class="wp-meta">${esc(t.wpHelp)}</p>
+    <div class="sheet-actions">
+      <button type="button" class="primary-btn" data-save>${icons.image(16)}<span>${esc(canShare ? t.wallpaperShare : t.wallpaperDownload)}</span></button>
+      <button type="button" class="text-btn" data-reset>${esc(t.wpReset)}</button>
+    </div>`;
+
+  const $ = (s) => dlg.querySelector(s);
+  const stage = $(".wp-stage");
+  const board = $(".wp-board");
+  const canvas = $(".wp-canvas");
+  const frameEl = $(".wp-frame");
+  const guide = $(".wp-guide");
+  const result = $(".wp-result");
+  const meta = $(".wp-meta");
+
+  /* Controls */
+  function syncControls() {
+    for (const b of dlg.querySelectorAll('[data-seg="bg"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.bg));
+    for (const b of dlg.querySelectorAll('[data-seg="cards"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.cards));
+    for (const row of dlg.querySelectorAll(".wp-custom")) row.hidden = st.bg !== "custom";
+    let known = false;
+    for (const b of dlg.querySelectorAll("[data-color]")) {
+      const on = b.dataset.color === st.color;
+      known ||= on;
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const picker = $(".wp-picker");
+    picker.classList.toggle("is-on", !known);
+    picker.style.setProperty("--c", st.color);
+    $(".wp-picker input").value = st.color;
+  }
+  const restyle = () => {
+    updatePalette();
+    syncControls();
+    drawNow();
+    changed();
+  };
+  dlg.querySelector('[data-seg="bg"]').addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b || b.dataset.v === st.bg) return;
+    st.bg = b.dataset.v;
+    restyle();
+  });
+  dlg.querySelector('[data-seg="cards"]').addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b || b.dataset.v === st.cards) return;
+    st.cards = b.dataset.v;
+    restyle();
+  });
+  // A new color brings the cards that suit it; they can be switched afterwards.
+  const pickColor = (hex) => {
+    if (!validHex(hex)) return;
+    st.color = validHex(hex);
+    st.cards = cardsFor(st.color);
+    restyle();
+  };
+  $(".wp-swatches").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-color]");
+    if (b) pickColor(b.dataset.color);
+  });
+  $(".wp-picker input").addEventListener("input", (e) => pickColor(e.target.value));
+
+  /* The picture, shrunk to fit the stage */
+  let k = 1; // screen pixels per picture pixel
+  let ready = false; // fonts loaded
+  let raf = 0;
+  const spec = () => ({ W, H, frame: st.frame, content, palette, family });
+
+  function placeFrame() {
+    const f = st.frame;
+    Object.assign(frameEl.style, {
+      left: `${f.x * k - OUTSET}px`,
+      top: `${f.y * k - OUTSET}px`,
+      width: `${f.w * k + 2 * OUTSET}px`,
+      height: `${f.h * k + 2 * OUTSET}px`,
+    });
+  }
+  function drawNow() {
+    cancelAnimationFrame(raf);
+    placeFrame();
+    if (!ready || !canvas.width) return;
+    const g = canvas.getContext("2d");
+    g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+    drawPicture(g, spec());
+  }
+  const scheduleDraw = () => {
+    placeFrame();
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(drawNow);
+  };
+  function fitBoard() {
+    const cs = getComputedStyle(stage);
+    const aw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ah = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (aw < 20 || ah < 20) return;
+    k = Math.min(aw / W, ah / H);
+    const bw = Math.max(1, Math.floor(W * k));
+    const bh = Math.max(1, Math.floor(H * k));
+    board.style.width = `${bw}px`;
+    board.style.height = `${bh}px`;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.round(bw * dpr);
+    canvas.height = Math.round(bh * dpr);
+    drawNow();
+  }
+  const ro = new ResizeObserver(fitBoard);
+  ro.observe(stage);
+
+  /* Moving and resizing the frame */
+  function dragTo(f, handle, dx, dy, snap = true) {
+    guide.hidden = true;
+    if (handle === "move") {
+      let x = clamp(f.x + dx, 0, W - f.w);
+      const y = clamp(f.y + dy, 0, H - f.h);
+      // A drag snaps to the middle of the picture.
+      if (snap && Math.abs(x + f.w / 2 - W / 2) < 8 / k) {
+        x = (W - f.w) / 2;
+        guide.hidden = false;
+      }
+      return { x, y, w: f.w, h: f.h };
+    }
+    if (handle.length === 2) {
+      // A corner scales the frame about the opposite corner, keeping its shape.
+      const sx = handle.includes("e") ? 1 : -1;
+      const sy = handle.includes("s") ? 1 : -1;
+      const ax = sx > 0 ? f.x : f.x + f.w;
+      const ay = sy > 0 ? f.y : f.y + f.h;
+      const maxS = Math.min((sx > 0 ? W - ax : ax) / f.w, (sy > 0 ? H - ay : ay) / f.h);
+      const minS = Math.min(maxS, Math.max(minW / f.w, minH / f.h));
+      const s = clamp(1 + (sx * dx * f.w + sy * dy * f.h) / (f.w * f.w + f.h * f.h), minS, maxS);
+      const w = f.w * s;
+      const h = f.h * s;
+      return { x: sx > 0 ? ax : ax - w, y: sy > 0 ? ay : ay - h, w, h };
+    }
+    // A side stretches the frame one way.
+    let x = f.x;
+    let y = f.y;
+    let r = f.x + f.w;
+    let b = f.y + f.h;
+    if (handle === "w") x = clamp(x + dx, 0, r - minW);
+    if (handle === "e") r = clamp(r + dx, x + minW, W);
+    if (handle === "n") y = clamp(y + dy, 0, b - minH);
+    if (handle === "s") b = clamp(b + dy, y + minH, H);
+    return { x, y, w: r - x, h: b - y };
+  }
+
+  let drag = null;
+  frameEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (drag) return; // one finger at a time
+    e.preventDefault();
+    frameEl.focus({ preventScroll: true });
+    drag = { id: e.pointerId, handle: e.target.closest("[data-h]")?.dataset.h || "move", x: e.clientX, y: e.clientY, from: { ...st.frame } };
+    try {
+      frameEl.setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is optional */
+    }
+    frameEl.classList.add("is-dragging");
+  });
+  frameEl.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    st.frame = dragTo(drag.from, drag.handle, (e.clientX - drag.x) / k, (e.clientY - drag.y) / k);
+    scheduleDraw();
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    guide.hidden = true;
+    frameEl.classList.remove("is-dragging");
+    changed();
+  };
+  frameEl.addEventListener("pointerup", endDrag);
+  frameEl.addEventListener("pointercancel", endDrag);
+  frameEl.addEventListener("lostpointercapture", endDrag);
+  // Arrow keys move the frame; with Shift they resize it.
+  frameEl.addEventListener("keydown", (e) => {
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const step = Math.min(W, H) * (e.altKey ? 0.002 : 0.01);
+    const handle = e.shiftKey ? (dir[0] ? "e" : "s") : "move";
+    st.frame = dragTo(st.frame, handle, dir[0] * step, dir[1] * step, false);
+    drawNow();
+    changed();
+  });
+  $("[data-reset]").addEventListener("click", () => {
+    st.frame = defaultFrame();
+    drawNow();
+    changed();
+  });
+
+  /* Saving: the full-size picture is made a moment after each change, so that the share
+     sheet can open right on the tap (iPhone does not allow it later). */
+  let version = 0;
+  let made = null; // { version, url, file }
+  let makeTimer = 0;
+  let fontsIn = Promise.resolve();
+  const makeSoon = () => {
+    clearTimeout(makeTimer);
+    makeTimer = setTimeout(() => make().catch(() => {}), 450);
+  };
+  function changed() {
+    version++;
+    persist();
+    makeSoon();
+  }
+  async function make() {
+    await fontsIn;
+    if (made?.version === version) return made;
+    const v = version;
+    const full = document.createElement("canvas");
+    full.width = W;
+    full.height = H;
+    drawPicture(full.getContext("2d"), spec());
+    const blob = await new Promise((resolve, reject) =>
+      full.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob"))), "image/png"),
+    );
+    full.width = full.height = 0;
+    if (v !== version) return make();
+    if (made) URL.revokeObjectURL(made.url);
+    made = { version: v, url: URL.createObjectURL(blob), file: new File([blob], fileName, { type: "image/png" }) };
+    return made;
+  }
+  const failed = () => {
+    meta.textContent = t.wallpaperError;
+  };
+  // Without the share sheet (it can refuse when the picture was not ready on the tap), the
+  // picture is shown to touch and hold.
+  function showResult(out) {
+    result.querySelector("img").src = out.url;
+    result.hidden = false;
+    board.hidden = true;
+  }
+  $("[data-back]").addEventListener("click", () => {
+    result.hidden = true;
+    board.hidden = false;
+    fitBoard();
+  });
+  $("[data-save]").addEventListener("click", async () => {
+    const now = made?.version === version ? made : null;
+    if (canShare) {
+      let out = now;
+      try {
+        out = now || (await make());
+        await navigator.share({ files: [out.file] });
+      } catch (err) {
+        if (err?.name === "AbortError") return; // the share sheet was closed
+        if (out) showResult(out);
+        else failed();
+      }
+      return;
+    }
+    try {
+      const out = now || (await make());
+      const a = document.createElement("a");
+      a.href = out.url;
+      a.download = fileName;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    } catch {
+      failed();
+    }
+  });
+
+  /* Opening and closing */
+  dlg.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => dlg.close()));
+  dlg.onclose = () => {
+    ro.disconnect();
+    cancelAnimationFrame(raf);
+    clearTimeout(makeTimer);
+    if (made) URL.revokeObjectURL(made.url);
+    made = null;
+    dlg.innerHTML = "";
+    dlg.onclose = null;
+  };
+  syncControls();
+  if (!dlg.open) dlg.showModal();
+  frameEl.focus({ preventScroll: true });
+
+  // Draw once the fonts for every word in the picture are in (the Japanese web font comes in
+  // pieces, loaded as the page needs them), or after a short wait without them.
+  const words = new Set();
+  const probe = document.createElement("canvas").getContext("2d");
+  const fillText = probe.fillText.bind(probe);
+  probe.fillText = (s, ...rest) => {
+    words.add(s);
+    fillText(s, ...rest);
+  };
+  drawPicture(probe, spec());
+  const text = [...words].join("");
+  const fonts = document.fonts
+    ? Promise.all([400, 700].map((w) => document.fonts.load(`${w} 16px ${family}`, text).catch(() => {})))
+    : Promise.resolve();
+  fontsIn = Promise.race([fonts, new Promise((r) => setTimeout(r, 2500))]);
+  fontsIn.then(() => {
+    if (!dlg.open) return;
+    ready = true;
+    drawNow();
+    makeSoon();
   });
 }

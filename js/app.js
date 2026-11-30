@@ -4,7 +4,7 @@ import { icons } from "./icons.js";
 import { Model } from "./model.js";
 import { addDays, mondayOf, detectedCalendar, formatLong, formatMedium, formatUpdated, getCalendar, setCalendar, todayISO } from "./format.js";
 import { createScrubber } from "./scrubber.js";
-import { renderWallpaper } from "./wallpaper.js";
+import { openWallpaperEditor } from "./wallpaper.js";
 import { createCalendar } from "./calendar.js";
 import { esc, renderDay, renderTimeline, renderWeek, weekRange } from "./views.js";
 import { setupXP, xpActive } from "./xp.js";
@@ -460,54 +460,13 @@ function openPrintDialog() {
 
 /* ---------- Wallpaper ---------- */
 
-// The shown day or week as a PNG the size of this screen. The picture is made first and then
-// offered with its own buttons, since sharing needs a fresh tap on iPhone.
-async function openWallpaperDialog() {
-  const view = state.view === "week" ? "week" : "day";
-  const dlg = $("wallpaper-dialog");
-  let url = "";
-  dlg.onclose = () => {
-    if (url) URL.revokeObjectURL(url);
-    dlg.innerHTML = "";
-  };
-  const head = `<div class="sheet-head">
-        <h2>${esc(t.wallpaper)}</h2>
-        <button type="button" class="icon-btn" data-close aria-label="${esc(t.close)}">${icons.close()}</button>
-      </div>`;
-  const wire = () => dlg.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => dlg.close()));
-  dlg.innerHTML = `${head}<div class="wallpaper-preview is-loading" aria-busy="true"></div>`;
-  wire();
-  if (!dlg.open) dlg.showModal();
-  let result;
-  try {
-    result = await renderWallpaper({ model, sel: state.sel, view, date: state.date, summary: selectionSummary() });
-  } catch {
-    dlg.innerHTML = `${head}<p>${esc(t.wallpaperError)}</p>`;
-    wire();
-    return;
-  }
-  if (!dlg.open) return;
-  const { blob, width, height } = result;
-  url = URL.createObjectURL(blob);
-  const name = `tokuhen-${view === "week" ? `week-${mondayOf(state.date)}` : state.date}.png`;
-  const file = new File([blob], name, { type: "image/png" });
-  const canShare = navigator.canShare?.({ files: [file] }) && matchMedia("(pointer: coarse)").matches;
-  dlg.innerHTML = `${head}
-    <p>${esc(t.wallpaperBody(width, height, view))}</p>
-    <div class="wallpaper-preview"><img src="${url}" alt="${esc(t.wallpaper)}" width="${width}" height="${height}"></div>
-    ${canShare ? `<p class="wallpaper-hint">${esc(t.wallpaperHint)}</p>` : ""}
-    <div class="sheet-actions">
-      ${canShare ? `<button type="button" class="primary-btn" data-share>${icons.image(16)}<span>${esc(t.wallpaperShare)}</span></button>` : ""}
-      <a class="${canShare ? "text-btn" : "primary-btn"}" href="${url}" download="${esc(name)}">${canShare ? "" : icons.image(16)}<span>${esc(t.wallpaperDownload)}</span></a>
-      <button type="button" class="text-btn" data-close>${esc(t.cancel)}</button>
-    </div>`;
-  wire();
-  dlg.querySelector("[data-share]")?.addEventListener("click", async () => {
-    try {
-      await navigator.share({ files: [file] });
-    } catch {
-      /* the share sheet was dismissed */
-    }
+function openWallpaperDialog() {
+  openWallpaperEditor($("wallpaper-dialog"), {
+    model,
+    sel: state.sel,
+    view: state.view === "week" ? "week" : "day",
+    date: state.date,
+    summary: selectionSummary(),
   });
 }
 
