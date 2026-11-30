@@ -671,12 +671,15 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     frame: null,
     usePhoto: prefs.usePhoto === true,
     material: MATERIALS.includes(prefs.material) ? prefs.material : "solid",
+    photoRect: null, // where the photo lies, in picture pixels (it may reach past the edges)
+    edit: "table", // which frame is being moved: the timetable's or the photo's
   };
   st.cards = prefs.cards === "light" || prefs.cards === "dark" ? prefs.cards : cardsFor(st.color);
   st.frame = restoreFrame(prefs.frames?.[key]) || defaultFrame();
 
-  /* The background: a color, or the photo cropped to fill the picture. A blurred copy at an
-     eighth of the size goes to the glass, and tells which colors sit under the timetable. */
+  /* The background: a color, with the photo laid over it where the user put it (at first,
+     filling the picture). A blurred copy at an eighth of the size goes to the glass, and tells
+     which colors sit under the timetable. */
   let photo = null; // a canvas, at least as large as the picture needs
   let backdrop = null;
   let blurred = null;
@@ -694,34 +697,38 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     c.width = W;
     c.height = H;
     const g = c.getContext("2d");
+    g.fillStyle = st.color;
+    g.fillRect(0, 0, W, H);
     if (onPhoto()) {
-      const s = Math.max(W / photo.width, H / photo.height);
-      const dw = photo.width * s;
-      const dh = photo.height * s;
+      const r = st.photoRect;
       g.imageSmoothingQuality = "high";
-      g.drawImage(photo, (W - dw) / 2, (H - dh) / 2, dw, dh);
-    } else {
-      g.fillStyle = st.color;
-      g.fillRect(0, 0, W, H);
+      g.drawImage(photo, r.x, r.y, r.w, r.h);
     }
     backdrop = c;
-    let src = c;
-    let w = W;
-    let h = H;
-    while (w > W / 8 + 1) {
-      w = Math.max(1, Math.round(w / 2));
-      h = Math.max(1, Math.round(h / 2));
-      const n = document.createElement("canvas");
-      n.width = w;
-      n.height = h;
-      n.getContext("2d").drawImage(src, 0, 0, w, h);
-      src = n;
-    }
-    const sg = src.getContext("2d");
-    blurData = sg.getImageData(0, 0, w, h);
-    boxBlur(blurData, Math.max(1, Math.round(w / 60)));
+    const small = document.createElement("canvas");
+    small.width = Math.max(1, Math.round(W / 8));
+    small.height = Math.max(1, Math.round(H / 8));
+    const sg = small.getContext("2d");
+    sg.imageSmoothingQuality = "high";
+    sg.drawImage(c, 0, 0, small.width, small.height);
+    blurData = sg.getImageData(0, 0, small.width, small.height);
+    boxBlur(blurData, Math.max(1, Math.round(small.width / 60)));
     sg.putImageData(blurData, 0, 0);
-    blurred = src;
+    blurred = small;
+  }
+
+  // The photo filling the picture, centered; and a saved place for it on this screen.
+  function coverRect() {
+    const s = Math.max(W / photo.width, H / photo.height);
+    const w = photo.width * s;
+    const h = photo.height * s;
+    return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+  }
+  function restorePhotoRect(a) {
+    if (!photo || !Array.isArray(a) || a.length !== 3 || !a.every((v) => Number.isFinite(v))) return null;
+    const w = clamp(a[2] * W, W * 0.2, coverRect().w * 4);
+    const h = (w * photo.height) / photo.width;
+    return { x: clamp(a[0] * W, 0.1 * W - w, 0.9 * W), y: clamp(a[1] * H, 0.1 * H - h, 0.9 * H), w, h };
   }
 
   // The average color of the background under a frame.
@@ -778,7 +785,10 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     // Keep only the most recent dozen screens and views.
     const keys = Object.keys(frames);
     for (const k of keys.slice(0, Math.max(0, keys.length - 12))) delete frames[k];
-    savePrefs({ bg: st.bg, color: st.color, cards: st.cards, usePhoto: st.usePhoto, material: st.material, frames });
+    const photos = p.photos && typeof p.photos === "object" ? p.photos : {};
+    const r = st.photoRect;
+    if (r) photos[`${W}x${H}`] = [r.x / W, r.y / H, r.w / W].map((v) => Math.round(v * 10000) / 10000);
+    savePrefs({ bg: st.bg, color: st.color, cards: st.cards, usePhoto: st.usePhoto, material: st.material, frames, photos });
   }
 
   let canShare = false;
@@ -813,13 +823,21 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
       </div>
       <div class="wp-row wp-custom"><span class="wp-label">${esc(t.wpCards)}</span>${seg("cards", t.wpCards, [["light", t.wpLight], ["dark", t.wpDark]])}</div>
       <div class="wp-row wp-custom"><span class="wp-label">${esc(t.wpMaterial)}</span>${seg("material", t.wpMaterial, [["solid", t.wpSolid], ["frosted", t.wpFrosted], ["glass", t.wpGlass]])}</div>
+      <div class="wp-row wp-edit"><span class="wp-label">${esc(t.wpEdit)}</span>${seg("edit", t.wpEdit, [["table", t.wpCards], ["photo", t.wpPhotoPart]])}</div>
     </div>
     <div class="wp-stage">
-      <div class="wp-board" role="img" aria-label="${esc(t.wallpaper)}">
-        <canvas class="wp-canvas" aria-hidden="true"></canvas>
-        <div class="wp-guide" hidden></div>
-        <div class="wp-frame" tabindex="0" role="group" aria-label="${esc(t.wpFrame)}">
+      <div class="wp-view">
+        <canvas class="wp-ghost" aria-hidden="true"></canvas>
+        <div class="wp-board" role="img" aria-label="${esc(t.wallpaper)}">
+          <canvas class="wp-canvas" aria-hidden="true"></canvas>
+          <div class="wp-guide wp-guide-v" hidden></div>
+          <div class="wp-guide wp-guide-h" hidden></div>
+        </div>
+        <div class="wp-frame" data-target="table" tabindex="0" role="group" aria-label="${esc(t.wpFrame)}">
           ${HANDLES.map((h) => `<span class="wp-handle wp-${h}" data-h="${h}"></span>`).join("")}
+        </div>
+        <div class="wp-frame wp-photo-frame" data-target="photo" tabindex="0" role="group" aria-label="${esc(t.wpPhotoFrame)}" hidden>
+          ${HANDLES.filter((h) => h.length === 2).map((h) => `<span class="wp-handle wp-${h}" data-h="${h}"></span>`).join("")}
         </div>
       </div>
       <div class="wp-result" hidden>
@@ -836,10 +854,14 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
 
   const $ = (s) => dlg.querySelector(s);
   const stage = $(".wp-stage");
+  const viewEl = $(".wp-view");
   const board = $(".wp-board");
   const canvas = $(".wp-canvas");
-  const frameEl = $(".wp-frame");
-  const guide = $(".wp-guide");
+  const ghost = $(".wp-ghost");
+  const frameEl = $('[data-target="table"]');
+  const photoEl = $('[data-target="photo"]');
+  const guideV = $(".wp-guide-v");
+  const guideH = $(".wp-guide-h");
   const result = $(".wp-result");
   const meta = $(".wp-meta");
 
@@ -849,6 +871,13 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     for (const b of dlg.querySelectorAll('[data-seg="cards"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.cards));
     for (const b of dlg.querySelectorAll('[data-seg="material"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.material));
     for (const row of dlg.querySelectorAll(".wp-custom")) row.hidden = st.bg !== "custom";
+    if (!onPhoto()) st.edit = "table";
+    $(".wp-edit").hidden = !onPhoto();
+    for (const b of dlg.querySelectorAll('[data-seg="edit"] button')) b.setAttribute("aria-pressed", String(b.dataset.v === st.edit));
+    frameEl.hidden = st.edit !== "table";
+    photoEl.hidden = st.edit !== "photo";
+    ghost.hidden = st.edit !== "photo";
+    meta.textContent = st.edit === "photo" ? t.wpHelpPhoto : t.wpHelp;
     const photoBtn = $("[data-photo]");
     photoBtn.setAttribute("aria-pressed", String(onPhoto()));
     photoBtn.classList.toggle("has-photo", Boolean(photo));
@@ -870,9 +899,17 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     buildBackdrop();
     updatePalette();
     syncControls();
-    drawNow();
+    fitBoard();
     changed();
   };
+  dlg.querySelector('[data-seg="edit"]').addEventListener("click", (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b || b.dataset.v === st.edit) return;
+    st.edit = b.dataset.v;
+    syncControls();
+    fitBoard();
+    (st.edit === "photo" ? photoEl : frameEl).focus({ preventScroll: true });
+  });
   dlg.querySelector('[data-seg="bg"]').addEventListener("click", (e) => {
     const b = e.target.closest("[data-v]");
     if (!b || b.dataset.v === st.bg) return;
@@ -904,6 +941,7 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   let thumb = "";
   const usePhoto = () => {
     st.usePhoto = true;
+    st.photoRect ||= coverRect();
     if (st.material === "solid") st.material = "glass";
     buildBackdrop();
     st.cards = cardsFor(colorUnder({ x: 0, y: 0, w: W, h: H }));
@@ -935,6 +973,7 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     if (!file) return;
     try {
       const c = takePhoto(await decode(file));
+      st.photoRect = coverRect();
       usePhoto();
       c.toBlob((b) => b && savePhoto(b), "image/jpeg", 0.9);
     } catch {
@@ -945,6 +984,7 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     photo = null;
     thumb = "";
     st.usePhoto = false;
+    st.photoRect = null;
     dropPhoto();
     restyle();
   });
@@ -960,26 +1000,52 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   let raf = 0;
   const spec = () => ({ W, H, frame: st.frame, content, palette, family, material: material(), cards: st.cards, backdrop });
 
-  function placeFrame() {
-    const f = st.frame;
-    Object.assign(frameEl.style, {
-      left: `${f.x * k - OUTSET}px`,
-      top: `${f.y * k - OUTSET}px`,
+  // What the stage shows: the picture, and while the photo is being moved, all of the photo
+  // too (faded where it falls outside the picture), so that its corners can be reached. It is
+  // fitted again after each move rather than during one, so that it holds still under the finger.
+  let shown = { x: 0, y: 0, w: W, h: H };
+  let backdropStale = false;
+  const dpr = () => Math.min(window.devicePixelRatio || 1, 3);
+  function place(el, f) {
+    Object.assign(el.style, {
+      left: `${(f.x - shown.x) * k - OUTSET}px`,
+      top: `${(f.y - shown.y) * k - OUTSET}px`,
       width: `${f.w * k + 2 * OUTSET}px`,
       height: `${f.h * k + 2 * OUTSET}px`,
     });
   }
+  function placeFrames() {
+    place(frameEl, st.frame);
+    if (st.photoRect) place(photoEl, st.photoRect);
+  }
+  function drawGhost() {
+    if (ghost.hidden || !onPhoto()) return;
+    const g = ghost.getContext("2d");
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, ghost.width, ghost.height);
+    const s = ghost.width / shown.w;
+    g.setTransform(s, 0, 0, s, -shown.x * s, -shown.y * s);
+    g.globalAlpha = 0.4;
+    const r = st.photoRect;
+    g.drawImage(photo, r.x, r.y, r.w, r.h);
+    g.globalAlpha = 1;
+  }
   function drawNow() {
     cancelAnimationFrame(raf);
-    placeFrame();
+    placeFrames();
     if (!ready || !canvas.width) return;
+    if (backdropStale) {
+      buildBackdrop();
+      backdropStale = false;
+    }
     if (onPhoto()) updatePalette();
     const g = canvas.getContext("2d");
     g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     composite(g, spec(), feedGlass());
+    drawGhost();
   }
   const scheduleDraw = () => {
-    placeFrame();
+    placeFrames();
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(drawNow);
   };
@@ -988,44 +1054,73 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     const aw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const ah = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
     if (aw < 20 || ah < 20) return;
-    k = Math.min(aw / W, ah / H);
+    shown = { x: 0, y: 0, w: W, h: H };
+    if (st.edit === "photo" && st.photoRect) {
+      const r = st.photoRect;
+      const x0 = Math.min(0, r.x);
+      const y0 = Math.min(0, r.y);
+      shown = { x: x0, y: y0, w: Math.max(W, r.x + r.w) - x0, h: Math.max(H, r.y + r.h) - y0 };
+    }
+    k = Math.min(aw / shown.w, ah / shown.h);
+    viewEl.style.width = `${Math.floor(shown.w * k)}px`;
+    viewEl.style.height = `${Math.floor(shown.h * k)}px`;
     const bw = Math.max(1, Math.floor(W * k));
     const bh = Math.max(1, Math.floor(H * k));
-    board.style.width = `${bw}px`;
-    board.style.height = `${bh}px`;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(bw * dpr);
-    canvas.height = Math.round(bh * dpr);
+    Object.assign(board.style, { width: `${bw}px`, height: `${bh}px`, left: `${-shown.x * k}px`, top: `${-shown.y * k}px` });
+    canvas.width = Math.round(bw * dpr());
+    canvas.height = Math.round(bh * dpr());
+    if (!ghost.hidden) {
+      ghost.width = Math.round(shown.w * k * dpr());
+      ghost.height = Math.round(shown.h * k * dpr());
+    }
     drawNow();
   }
   const ro = new ResizeObserver(fitBoard);
   ro.observe(stage);
 
-  /* Moving and resizing the frame */
-  function dragTo(f, handle, dx, dy, snap = true) {
-    guide.hidden = true;
+  /* Moving and resizing the frames */
+
+  // A frame being moved snaps its middle to the middle of the picture, across and down, and
+  // shows the line it snapped to.
+  function snapMiddle(x, y, w, h) {
+    const near = 8 / k;
+    const sx = Math.abs(x + w / 2 - W / 2) < near;
+    const sy = Math.abs(y + h / 2 - H / 2) < near;
+    guideV.hidden = !sx;
+    guideH.hidden = !sy;
+    return { x: sx ? (W - w) / 2 : x, y: sy ? (H - h) / 2 : y };
+  }
+  const hideGuides = () => {
+    guideV.hidden = guideH.hidden = true;
+  };
+
+  // A corner scales a frame about the opposite corner, keeping its shape, between minS and
+  // maxS(the corner's direction).
+  function scaleFrom(f, handle, dx, dy, limits) {
+    const sx = handle.includes("e") ? 1 : -1;
+    const sy = handle.includes("s") ? 1 : -1;
+    const ax = sx > 0 ? f.x : f.x + f.w;
+    const ay = sy > 0 ? f.y : f.y + f.h;
+    const [minS, maxS] = limits(sx, sy, ax, ay);
+    const s = clamp(1 + (sx * dx * f.w + sy * dy * f.h) / (f.w * f.w + f.h * f.h), Math.min(minS, maxS), maxS);
+    const w = f.w * s;
+    const h = f.h * s;
+    return { x: sx > 0 ? ax : ax - w, y: sy > 0 ? ay : ay - h, w, h };
+  }
+
+  // The timetable stays inside the picture.
+  function dragTable(f, handle, dx, dy, snap = true) {
+    hideGuides();
     if (handle === "move") {
-      let x = clamp(f.x + dx, 0, W - f.w);
+      const x = clamp(f.x + dx, 0, W - f.w);
       const y = clamp(f.y + dy, 0, H - f.h);
-      // A drag snaps to the middle of the picture.
-      if (snap && Math.abs(x + f.w / 2 - W / 2) < 8 / k) {
-        x = (W - f.w) / 2;
-        guide.hidden = false;
-      }
-      return { x, y, w: f.w, h: f.h };
+      return { ...(snap ? snapMiddle(x, y, f.w, f.h) : { x, y }), w: f.w, h: f.h };
     }
     if (handle.length === 2) {
-      // A corner scales the frame about the opposite corner, keeping its shape.
-      const sx = handle.includes("e") ? 1 : -1;
-      const sy = handle.includes("s") ? 1 : -1;
-      const ax = sx > 0 ? f.x : f.x + f.w;
-      const ay = sy > 0 ? f.y : f.y + f.h;
-      const maxS = Math.min((sx > 0 ? W - ax : ax) / f.w, (sy > 0 ? H - ay : ay) / f.h);
-      const minS = Math.min(maxS, Math.max(minW / f.w, minH / f.h));
-      const s = clamp(1 + (sx * dx * f.w + sy * dy * f.h) / (f.w * f.w + f.h * f.h), minS, maxS);
-      const w = f.w * s;
-      const h = f.h * s;
-      return { x: sx > 0 ? ax : ax - w, y: sy > 0 ? ay : ay - h, w, h };
+      return scaleFrom(f, handle, dx, dy, (sx, sy, ax, ay) => [
+        Math.max(minW / f.w, minH / f.h),
+        Math.min((sx > 0 ? W - ax : ax) / f.w, (sy > 0 ? H - ay : ay) / f.h),
+      ]);
     }
     // A side stretches the frame one way.
     let x = f.x;
@@ -1039,49 +1134,83 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     return { x, y, w: r - x, h: b - y };
   }
 
-  let drag = null;
-  frameEl.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (drag) return; // one finger at a time
-    e.preventDefault();
-    frameEl.focus({ preventScroll: true });
-    drag = { id: e.pointerId, handle: e.target.closest("[data-h]")?.dataset.h || "move", x: e.clientX, y: e.clientY, from: { ...st.frame } };
-    try {
-      frameEl.setPointerCapture(e.pointerId);
-    } catch {
-      /* capture is optional */
+  // The photo keeps its shape. It may reach past the edges of the picture (to show only part
+  // of it) or leave the background color showing, but a tenth of the picture stays covered.
+  function dragPhoto(f, handle, dx, dy, snap = true) {
+    hideGuides();
+    if (handle === "move") {
+      const x = clamp(f.x + dx, 0.1 * W - f.w, 0.9 * W);
+      const y = clamp(f.y + dy, 0.1 * H - f.h, 0.9 * H);
+      return { ...(snap ? snapMiddle(x, y, f.w, f.h) : { x, y }), w: f.w, h: f.h };
     }
-    frameEl.classList.add("is-dragging");
-  });
-  frameEl.addEventListener("pointermove", (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    st.frame = dragTo(drag.from, drag.handle, (e.clientX - drag.x) / k, (e.clientY - drag.y) / k);
-    scheduleDraw();
-  });
-  const endDrag = (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    drag = null;
-    guide.hidden = true;
-    frameEl.classList.remove("is-dragging");
-    changed();
+    const most = coverRect().w * 4;
+    return scaleFrom(f, handle.length === 2 ? handle : handle === "e" ? "se" : "sw", dx, dy, () => [(0.2 * W) / f.w, most / f.w]);
+  }
+
+  const targets = {
+    table: { el: frameEl, get: () => st.frame, set: (f) => (st.frame = f), drag: dragTable },
+    photo: { el: photoEl, get: () => st.photoRect, set: (f) => (st.photoRect = f), drag: dragPhoto },
   };
-  frameEl.addEventListener("pointerup", endDrag);
-  frameEl.addEventListener("pointercancel", endDrag);
-  frameEl.addEventListener("lostpointercapture", endDrag);
-  // Arrow keys move the frame; with Shift they resize it.
-  frameEl.addEventListener("keydown", (e) => {
-    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!dir) return;
-    e.preventDefault();
-    const step = Math.min(W, H) * (e.altKey ? 0.002 : 0.01);
-    const handle = e.shiftKey ? (dir[0] ? "e" : "s") : "move";
-    st.frame = dragTo(st.frame, handle, dir[0] * step, dir[1] * step, false);
-    drawNow();
-    changed();
-  });
+  let drag = null;
+  for (const [name, tg] of Object.entries(targets)) {
+    const moved = () => {
+      if (name === "photo") backdropStale = true;
+    };
+    tg.el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (drag) return; // one finger at a time
+      e.preventDefault();
+      tg.el.focus({ preventScroll: true });
+      drag = { tg, id: e.pointerId, handle: e.target.closest("[data-h]")?.dataset.h || "move", x: e.clientX, y: e.clientY, from: { ...tg.get() } };
+      try {
+        tg.el.setPointerCapture(e.pointerId);
+      } catch {
+        /* capture is optional */
+      }
+      tg.el.classList.add("is-dragging");
+    });
+    tg.el.addEventListener("pointermove", (e) => {
+      if (!drag || drag.tg !== tg || e.pointerId !== drag.id) return;
+      tg.set(tg.drag(drag.from, drag.handle, (e.clientX - drag.x) / k, (e.clientY - drag.y) / k));
+      moved();
+      scheduleDraw();
+    });
+    const endDrag = (e) => {
+      if (!drag || drag.tg !== tg || e.pointerId !== drag.id) return;
+      drag = null;
+      hideGuides();
+      tg.el.classList.remove("is-dragging");
+      if (name === "photo") fitBoard();
+      changed();
+    };
+    tg.el.addEventListener("pointerup", endDrag);
+    tg.el.addEventListener("pointercancel", endDrag);
+    tg.el.addEventListener("lostpointercapture", endDrag);
+    // Arrow keys move the frame; with Shift they resize it.
+    tg.el.addEventListener("keydown", (e) => {
+      const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (!dir) return;
+      e.preventDefault();
+      const step = Math.min(W, H) * (e.altKey ? 0.002 : 0.01);
+      const handle = e.shiftKey ? (dir[0] ? "e" : "s") : "move";
+      tg.set(tg.drag(tg.get(), handle, dir[0] * step, dir[1] * step, false));
+      hideGuides();
+      moved();
+      if (name === "photo") fitBoard();
+      else drawNow();
+      changed();
+    });
+  }
+  // Puts back whichever frame is being moved.
   $("[data-reset]").addEventListener("click", () => {
-    st.frame = defaultFrame();
-    drawNow();
+    if (st.edit === "photo") {
+      st.photoRect = coverRect();
+      backdropStale = true;
+      fitBoard();
+    } else {
+      st.frame = defaultFrame();
+      drawNow();
+    }
     changed();
   });
 
@@ -1126,11 +1255,11 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   function showResult(out) {
     result.querySelector("img").src = out.url;
     result.hidden = false;
-    board.hidden = true;
+    viewEl.hidden = true;
   }
   $("[data-back]").addEventListener("click", () => {
     result.hidden = true;
-    board.hidden = false;
+    viewEl.hidden = false;
     fitBoard();
   });
   $("[data-save]").addEventListener("click", async () => {
@@ -1195,7 +1324,10 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   // The saved photo, if any, is read in alongside.
   const photoIn = loadPhoto()
     .then(async (blob) => {
-      if (blob && dlg.open) takePhoto(await decode(blob));
+      if (blob && dlg.open) {
+        takePhoto(await decode(blob));
+        st.photoRect = restorePhotoRect(prefs.photos?.[`${W}x${H}`]) || coverRect();
+      }
     })
     .catch(() => {});
   Promise.all([fontsIn, photoIn]).then(() => {
@@ -1205,7 +1337,7 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
     updatePalette();
     syncControls();
     ready = true;
-    drawNow();
+    fitBoard();
     makeSoon();
   });
 }

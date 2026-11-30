@@ -30,7 +30,9 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
   clear glass rendered live with WebGL that bends the background at its rounded edges and
   catches the light along its rim. Then drag the frame around the timetable to place it where
   your lock screen or desktop leaves room: inside to move it, a corner to resize it, a side to
-  change its shape. The choices, and the photo, are remembered for the next time.
+  change its shape. A photo can be moved and resized the same way (switch **Move** to
+  **Photo**); both frames snap to the middle of the picture, across and down. The choices, and
+  the photo and where it sits, are remembered for the next time.
 - Follows light and dark mode.
 - Works offline and can be added to the Home Screen. When the timetable data changes,
   open copies show an **Update** button.
