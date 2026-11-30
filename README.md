@@ -24,6 +24,11 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
   breaks it waits between two lessons, and at midnight it moves on to the new day.
 - The week and day views have a print button: choose a range, and it prints one week per
   landscape page or the days back to back, on white, with your class and division in the header.
+- Next to it, the wallpaper button makes a PNG of the shown day or week at the size of your
+  screen. Pick a light (white), dark (black) or custom background (with a custom color, the
+  lessons take on its hue too), then drag the frame around the timetable to place it where your
+  lock screen or desktop leaves room: inside to move it, a corner to resize it, a side to change
+  its shape. The choices are remembered for the next time.
 - Follows light and dark mode.
 - Works offline and can be added to the Home Screen. When the timetable data changes,
   open copies show an **Update** button.
