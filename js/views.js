@@ -510,6 +510,7 @@ export function renderWeek(root, ctx) {
       <h2 class="view-title">${esc(label)}</h2>
       <div class="view-actions">
       <button type="button" class="icon-btn print-btn" data-print aria-label="${esc(t.print)}" title="${esc(t.print)}">${icons.print()}</button>
+      <button type="button" class="icon-btn wallpaper-btn" data-wallpaper aria-label="${esc(t.wallpaper)}" title="${esc(t.wallpaper)}">${icons.image()}</button>
       <div class="stepper">
         <button type="button" class="icon-btn" data-step="-1" aria-label="${esc(t.prevWeek)}" ${mondayOf(date) <= model.first ? "disabled" : ""}>${icons.left()}</button>
         <button type="button" class="icon-btn" data-step="1" aria-label="${esc(t.nextWeek)}" ${addDays(mondayOf(date), 7) > model.last ? "disabled" : ""}>${icons.right()}</button>
@@ -525,6 +526,7 @@ export function renderWeek(root, ctx) {
     if (b) ctx.onSelect(model.stepWeek(date, Number(b.dataset.step)));
   });
   root.querySelector("[data-print]").addEventListener("click", () => ctx.onPrint?.());
+  root.querySelector("[data-wallpaper]").addEventListener("click", () => ctx.onWallpaper?.());
   const grid = root.querySelector(".wk-grid");
   grid.addEventListener("click", (e) => {
     const h = e.target.closest(".wk-date");
@@ -578,6 +580,7 @@ export function renderDay(root, ctx) {
       <h2 class="view-title">${esc(formatLong(date))}${type ? ` <span class="daytype">${esc(type)}</span>` : ""}${isToday ? ` <span class="today-pill">${esc(t.today)}</span>` : ""}</h2>
       <div class="view-actions">
       <button type="button" class="icon-btn print-btn" data-print aria-label="${esc(t.print)}" title="${esc(t.print)}">${icons.print()}</button>
+      <button type="button" class="icon-btn wallpaper-btn" data-wallpaper aria-label="${esc(t.wallpaper)}" title="${esc(t.wallpaper)}">${icons.image()}</button>
       <div class="stepper">
         <button type="button" class="icon-btn" data-step="-1" aria-label="${esc(t.prevDay)}" ${date <= model.first ? "disabled" : ""}>${icons.left()}</button>
         <button type="button" class="icon-btn" data-step="1" aria-label="${esc(t.nextDay)}" ${date >= model.last ? "disabled" : ""}>${icons.right()}</button>
@@ -592,6 +595,7 @@ export function renderDay(root, ctx) {
   });
   root.querySelector("[data-go]")?.addEventListener("click", (e) => ctx.onSelect(e.currentTarget.dataset.go));
   root.querySelector("[data-print]").addEventListener("click", () => ctx.onPrint?.());
+  root.querySelector("[data-wallpaper]").addEventListener("click", () => ctx.onWallpaper?.());
   const list = root.querySelector(".day-list");
   const now = isToday && list && !ctx.noNow ? nowLine(list, "y", () => markedSegments(list, ".day-slot[data-s]")) : null;
   return { range: [date, date], now };
