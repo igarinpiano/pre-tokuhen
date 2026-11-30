@@ -137,9 +137,21 @@ async function boot() {
       return;
     }
   }
+  // A Home Screen app opened again after a while starts on today's date, like opening it
+  // afresh, rather than on whatever date it was left on.
+  let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
     if (document.visibilityState !== "visible") return;
     if (Date.now() - lastCheck > 5 * 60 * 1000) checkForUpdate();
+    if (isStandalone && hiddenAt && Date.now() - hiddenAt > 30 * 60 * 1000 && model && state.date !== defaultDate()) {
+      noteToday();
+      setDate(defaultDate());
+    }
+    hiddenAt = 0;
     tick();
   });
   startClock();

@@ -129,12 +129,38 @@ export function createScrubber(root, { model, days, onPick }) {
     }
   }
 
+  // On a touch screen the strip sits on the bottom edge, where the swipe up to the Home
+  // Screen (or the app switcher) starts too. So a touch only picks a date once it is clearly a
+  // sideways drag, or a tap that ends where it began; a mostly upward swipe picks nothing.
+  // If the app is sent to the background anyway soon after a touch picked a date, that pick is
+  // undone, so the app comes back on the date it showed before.
+  const SLOP = 8; // px a finger may wander before it counts as a drag
+  let touch = null; // { id, x, y, before, intent: "pending" | "scrub" | "ignore" }
+  let undo = null; // { date, until } for a touch pick that may have been a system swipe
+
+  function startPicking(x) {
+    dragging = true;
+    pickAt(x);
+  }
+
   root.addEventListener("pointermove", (e) => {
+    if (touch && e.pointerId === touch.id && touch.intent === "pending") {
+      const dx = e.clientX - touch.x;
+      const dy = e.clientY - touch.y;
+      if (Math.hypot(dx, dy) < SLOP) return;
+      touch.intent = Math.abs(dx) > Math.abs(dy) ? "scrub" : "ignore";
+      if (touch.intent === "ignore") {
+        settle();
+        return;
+      }
+    }
+    if (touch && e.pointerId === touch.id && touch.intent === "ignore") return;
     const x = e.clientX;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
       swell(indexAt(x));
-      if (dragging) pickAt(x);
+      if (touch && touch.intent === "scrub" && !dragging) startPicking(x);
+      else if (dragging) pickAt(x);
     });
   });
   root.addEventListener("pointerdown", (e) => {
@@ -144,27 +170,60 @@ export function createScrubber(root, { model, days, onPick }) {
       root.focus();
       return;
     }
-    dragging = true;
     lastPicked = null;
+    undo = null;
     try {
       root.setPointerCapture(e.pointerId);
     } catch {
       /* capture is optional */
     }
-    pickAt(e.clientX);
+    if (e.pointerType === "touch") {
+      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, before: selected, intent: "pending" };
+      return;
+    }
+    touch = null;
+    startPicking(e.clientX);
   });
   const end = () => {
     dragging = false;
   };
-  root.addEventListener("pointerup", end);
-  root.addEventListener("pointercancel", () => {
+  root.addEventListener("pointerup", (e) => {
+    if (touch && e.pointerId === touch.id) {
+      cancelAnimationFrame(raf);
+      // A tap picks where the finger lifted; so does a quick flick that ended before the
+      // next frame could start the drag.
+      if (touch.intent === "pending" || (touch.intent === "scrub" && !dragging)) pickAt(e.clientX);
+      if (touch.intent !== "ignore" && lastPicked && lastPicked !== touch.before) {
+        undo = { date: touch.before, until: Date.now() + 1500 };
+      }
+      touch = null;
+      settle();
+    }
+    end();
+  });
+  // The system took the touch over (a scroll, or a swipe to the Home Screen): put the date back.
+  root.addEventListener("pointercancel", (e) => {
+    if (touch && e.pointerId === touch.id) {
+      if (lastPicked && touch.before && lastPicked !== touch.before) onPick(touch.before);
+      touch = null;
+    }
     end();
     settle();
   });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") return;
+    const back = touch ? (lastPicked && touch.intent !== "ignore" ? touch.before : null) : undo && Date.now() < undo.until ? undo.date : null;
+    touch = null;
+    undo = null;
+    end();
+    settle();
+    if (back && back !== selected) onPick(back);
+  });
   root.addEventListener("pointerleave", () => {
-    if (!dragging) settle();
+    if (!dragging && !touch) settle();
   });
   root.addEventListener("lostpointercapture", (e) => {
+    if (touch && e.pointerId === touch.id) return; // pointerup or pointercancel handles it
     end();
     if (e.pointerType !== "mouse") settle();
   });
