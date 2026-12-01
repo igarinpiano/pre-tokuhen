@@ -61,7 +61,7 @@ https://igarinpiano.github.io/pre-tokuhen/?class=3&division=l&soc-bckl=pol
 | `cal` | `japanese` or `gregory` (optional; set by the 西暦／和暦 switch in the date picker) |
 | `vimium` | `1` (optional; the timeline scrolls the page sideways so Vimium's `h` / `l` work) |
 | `theme` | `xp` (optional; the Windows XP-style look described below) |
-| `beta` | `1` (optional; shows features still being tried out: notifications, below) |
+| `beta` | `1` (optional; shows features still being tried out: notifications and tools for AI agents, below) |
 
 Without settings, the week and day views list every class and division.
 
@@ -107,6 +107,29 @@ address. The cautions are shown once, before notifications are first turned on.
 
 The notifications come from a Cloudflare Worker in [`worker/`](worker/README.md); the site
 side is `js/notify.js` and the `push` handler in `sw.js`.
+
+## For AI agents (beta, `beta=1`)
+
+Also with `beta=1`, while these drafts settle:
+
+- **WebMCP tools** ([`js/webmcp.js`](js/webmcp.js)), registered with
+  `document.modelContext.registerTool()` ([WebMCP draft](https://webmachinelearning.github.io/webmcp/))
+  in browsers that have it, so an AI agent in the browser can use the page directly:
+
+  | Tool | What it does |
+  | --- | --- |
+  | `get_timetable` | Lessons for a class and division (and electives) over one or more days: periods, times, subject in Japanese and English, room, changed or not, and all-day events. Defaults to the page's settings and today. |
+  | `get_term_overview` | Term dates, school days and day types, events, classes and divisions with rooms, electives and their choices. |
+  | `show_timetable` | Moves the page to a date and view. |
+  | `set_selection` | Sets the class, division and electives, as the pickers do (the address updates too). |
+
+  A call with a wrong value answers `{ "error": "…" }` saying what to change.
+- **ARD manifest** ([`ard.json`](ard.json), [Agentic Resource Discovery](https://agenticresourcediscovery.org/spec/)
+  v0.91), linked from the page with `<link rel="ard">`. It lists the timetable data for agents and
+  registries. A project site can't serve `/.well-known/ard.json`, so the link is the way in.
+
+[`llms.txt`](llms.txt) is there for everyone. Lighthouse's llms.txt audit only looks at the root
+of the domain (`igarinpiano.github.io/llms.txt`), so it reports this site's as not applicable.
 
 ## Reporting mistakes and class swaps
 
@@ -215,6 +238,7 @@ camera app that shows the viewfinder and the shutter button before the other con
 | `css/xp.css`, `js/xp.js` | Cache or network | Only with `theme=xp` |
 | Newer timetable data | Network (`data/timetable.json`, never cached by the service worker) | After the first view; an **Update** banner if it changed |
 | `js/notify.js` (bell button) and `js/wallpaper.js` + `js/glass.js` | Cache or network | When the browser is idle after the first view (the wallpaper editor also on demand) |
+| `js/webmcp.js` (tools for AI agents) | Cache or network | Same, with `beta=1` only |
 | New versions of the app's files | Network, checked by `sw.js` | After the above, so one page never mixes two versions; used from the next load, with an **Update** banner |
 | Google Tag Manager | Network | After the page's `load` event, when the browser is idle |
 

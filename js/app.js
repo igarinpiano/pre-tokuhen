@@ -14,6 +14,7 @@ const xpActive = document.documentElement.classList.contains("xp"); // set by in
 const later = {
   wallpaper: () => import("./wallpaper.js"),
   notify: () => import("./notify.js"),
+  webmcp: () => import("./webmcp.js"),
   xp: () => import("./xp.js"),
 };
 
@@ -197,8 +198,37 @@ function afterFirstView() {
       /* offline before this was ever cached; the bell stays hidden */
     }
     await later.wallpaper().catch(() => {});
+    if (betaMode) await setupAgentTools();
     navigator.serviceWorker?.controller?.postMessage("check-update");
   });
+}
+
+/* ---------- For AI agents (beta) ---------- */
+
+// With ?beta=1: WebMCP tools (js/webmcp.js) that let an AI agent in the browser read the
+// timetable and move the page, and a link to the ARD manifest (ard.json) that lists the data
+// for agents and registries. Everyone else gets neither while these drafts settle.
+if (betaMode) {
+  const ard = document.createElement("link");
+  ard.rel = "ard";
+  ard.href = "ard.json";
+  document.head.append(ard);
+}
+
+async function setupAgentTools() {
+  try {
+    const { setupWebMCP } = await later.webmcp();
+    setupWebMCP({
+      model: () => model,
+      sel: () => structuredClone(state.sel),
+      defaultDate,
+      setDate: (date) => setDate(date),
+      setView,
+      updateSel,
+    });
+  } catch {
+    /* not cached while offline; try again on the next load */
+  }
 }
 
 /* ---------- Clock: the now line and the change of day ---------- */
