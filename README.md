@@ -33,9 +33,12 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
   change its shape. A photo can be moved and resized the same way (switch **Move** to
   **Photo**); both frames snap to the middle of the picture, across and down. The choices, and
   the photo and where it sits, are remembered for the next time.
-- Follows light and dark mode.
-- Works offline and can be added to the Home Screen. When the timetable data changes,
-  open copies show an **Update** button.
+- Follows light and dark mode. Uses the device's own fonts (SF Pro and SF Mono on Apple
+  devices), so there is nothing to download before the text appears.
+- Works offline and can be added to the Home Screen. When the timetable data or the app
+  changes, open copies show an **Update** button.
+- For AI assistants and other programs, [`llms.txt`](llms.txt) explains how to read
+  [`data/timetable.json`](data/timetable.json), which holds everything the site shows.
 
 ## Links with your settings
 
@@ -197,6 +200,26 @@ output locally:
 node scripts/export-legrs.mjs dat.js
 node scripts/export-comparison.mjs
 ```
+
+## How the page loads
+
+The page shows the timetable first and loads everything else once it is on screen, like a
+camera app that shows the viewfinder and the shutter button before the other controls.
+
+| What | Where it comes from | When |
+| --- | --- | --- |
+| `index.html`, `css/style.css` | Service worker cache (network on a first visit) | At once |
+| Modules for the first view: `app.js`, `i18n.js`, `config.js`, `icons.js`, `model.js`, `format.js`, `views.js`, `scrubber.js`, `calendar.js` | Same; listed as `modulepreload` in `index.html`, so they download in parallel | At once |
+| Timetable data | The copy saved in `localStorage` (`tt:data`); on a first visit, a request `index.html` starts before the scripts | At once |
+| Your class, division and electives | The address (or `tt:query` for a Home Screen app) | At once |
+| `css/xp.css`, `js/xp.js` | Cache or network | Only with `theme=xp` |
+| Newer timetable data | Network (`data/timetable.json`, never cached by the service worker) | After the first view; an **Update** banner if it changed |
+| `js/notify.js` (bell button) and `js/wallpaper.js` + `js/glass.js` | Cache or network | When the browser is idle after the first view (the wallpaper editor also on demand) |
+| New versions of the app's files | Network, checked by `sw.js` | After the above, so one page never mixes two versions; used from the next load, with an **Update** banner |
+| Google Tag Manager | Network | After the page's `load` event, when the browser is idle |
+
+`sw.js` lists the app's files in `SHELL`. A change to any of them reaches users without raising
+`CACHE`; raise it only when the list itself changes.
 
 ## Where the text lives
 

@@ -86,11 +86,20 @@
 
 html { -webkit-text-size-adjust: 100%; }
 
+/* System fonts only, so nothing is downloaded before the text can be drawn: SF Pro and Hiragino
+   Sans on Apple devices, Segoe UI and Yu Gothic UI on Windows, Roboto and Noto Sans CJK on
+   Android. Clock times use the monospaced system font (SF Mono on Apple devices). */
+:root {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
+    "Segoe UI", "Yu Gothic UI", Meiryo, Roboto, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.55;
   min-height: 100vh;
@@ -419,7 +428,8 @@ button.cal-day:hover { background: var(--surface); }
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--today);
+  /* A little darker than --today so the small white text keeps a 4.5:1 contrast in both themes. */
+  background: #d0303a;
   color: #fff;
   font-size: 0.62em;
   vertical-align: 0.2em;
@@ -445,6 +455,7 @@ button.cal-day:hover { background: var(--surface); }
 /* Start and end time in the top-left and bottom-left corners of a lesson's box. */
 .slot-time {
   display: block;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.2;
@@ -722,6 +733,9 @@ html.tl-page-scroll .tl-grid {
 
 /* ---------- Footer, banner, dialog ---------- */
 
+/* Hidden until the app has drawn the first view (html.drawn, js/app.js); shown above an empty
+   view, it would jump down once the timetable appears. */
+html:not(.drawn) .foot { visibility: hidden; }
 .foot {
   display: flex;
   flex-wrap: wrap;

@@ -1,7 +1,16 @@
-// Offline support and notifications (beta). App files come from the network when online (so a new version shows up on
-// the next load) and from the cache when offline.
-// Timetable data is never cached here; the app keeps its own copy and asks before updating.
-const CACHE = "tokuhen-v33";
+// Offline support and notifications (beta).
+//
+// The app's own files (SHELL) come straight from the cache, so a page opens without waiting for
+// the network. Once a page has drawn its timetable and loaded the modules it loads later, it
+// sends "check-update": then every file is checked with the server (cheap 304s when nothing
+// changed), new versions go into the cache for the next load, and open pages are told so they
+// can offer to reload. Checking only after the page is ready means one page never mixes files
+// from two versions. Raising CACHE is no longer needed to ship a change, only to change SHELL.
+//
+// Other pages under the scope, such as comparison/, come from the network when online and from
+// the cache when offline. Timetable data is never cached here; the app keeps its own copy and
+// asks before updating.
+const CACHE = "tokuhen-v34";
 const SHELL = [
   "./",
   "index.html",
@@ -37,31 +46,80 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+const scopePath = () => new URL(self.registration.scope).pathname;
+const shellPaths = () => new Set(SHELL.map((p) => new URL(p, self.registration.scope).pathname));
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.includes("/data/")) return;
 
+  // Opening the app at any address (with settings in the query) uses the cached index.html.
+  const scope = scopePath();
+  const isApp = req.mode === "navigate" && (url.pathname === scope || url.pathname === `${scope}index.html`);
+  const isShell = isApp || (req.mode !== "navigate" && shellPaths().has(url.pathname));
+
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      // Opening the app at any address (with settings in the query) uses the cached index.html.
+      if (isShell) {
+        const key = isApp ? "index.html" : url.pathname;
+        const cached = await cache.match(key, { ignoreSearch: true });
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res.ok) cache.put(key, res.clone());
+        return res;
+      }
       // Other pages, such as comparison/, are cached under their own address so they never
-      // replace it.
-      const scope = new URL(self.registration.scope).pathname;
-      const isApp = req.mode === "navigate" && (url.pathname === scope || url.pathname === `${scope}index.html`);
-      const key = isApp ? "index.html" : req;
+      // replace the app's index.html.
       try {
         // "no-cache" revalidates with the server (cheap 304s) instead of trusting the HTTP cache.
         const res = await fetch(req, { cache: "no-cache" });
-        if (res.ok) cache.put(key, res.clone());
+        if (res.ok) cache.put(req, res.clone());
         return res;
       } catch {
-        const cached = await cache.match(key, { ignoreSearch: true });
+        const cached = await cache.match(req, { ignoreSearch: true });
         return cached || Response.error();
       }
     }),
   );
+});
+
+// Check every app file with the server; keep new versions for the next load and tell open pages.
+let lastCheck = 0;
+async function checkForUpdate() {
+  if (Date.now() - lastCheck < 30 * 1000) return; // several tabs opened at once check once
+  lastCheck = Date.now();
+  const cache = await caches.open(CACHE);
+  const same = (a, b) => {
+    if (a.byteLength !== b.byteLength) return false;
+    const x = new Uint8Array(a);
+    const y = new Uint8Array(b);
+    return x.every((v, i) => v === y[i]);
+  };
+  const paths = [...shellPaths()].filter((p) => p !== scopePath());
+  const changed = await Promise.all(
+    paths.map(async (path) => {
+      const key = path === `${scopePath()}index.html` ? "index.html" : path;
+      try {
+        const res = await fetch(path, { cache: "no-cache" });
+        if (!res.ok) return false;
+        const old = await cache.match(key);
+        const body = await res.clone().arrayBuffer();
+        if (old && same(body, await old.arrayBuffer())) return false;
+        await cache.put(key, res);
+        return Boolean(old);
+      } catch {
+        return false; // offline: keep what is cached
+      }
+    }),
+  );
+  if (!changed.some(Boolean)) return;
+  for (const client of await self.clients.matchAll({ type: "window" })) client.postMessage("app-updated");
+}
+
+self.addEventListener("message", (event) => {
+  if (event.data === "check-update") event.waitUntil(checkForUpdate());
 });
 
 // Notifications from the server in worker/ (see js/notify.js). Every push must show a

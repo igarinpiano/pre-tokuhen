@@ -1,0 +1,35 @@
+# 前期特編 時間割 (Tokuhen Timetable)
+
+> Timetable for the third-year special program (前期特編) of the 2026 school year: November 30, 2026 to January 15, 2027, plus the K-pack mock exam, the Common Test (January 16–17) and self-scoring day (January 18). Each student has a class (1–8) and a division (講座 A, B, C, K, L, M, N, O), and some have electives.
+
+The site at https://igarinpiano.github.io/pre-tokuhen/ draws the timetable with JavaScript. To answer questions about it, read the data file instead of the page: everything the site shows comes from it.
+
+## Data
+
+- [data/timetable.json](https://igarinpiano.github.io/pre-tokuhen/data/timetable.json): the whole timetable (JSON, UTF-8). `updated` is the date of the last change.
+- [README: The data](https://github.com/igarinpiano/pre-tokuhen#the-data): the full description of every field.
+
+## Finding one student's lessons on a date
+
+1. `days["YYYY-MM-DD"]` is the day. A day with `event` has no lessons: look the id up in `events` (name and `note`, in `ja` and `en`).
+2. Otherwise each entry of `slots` is one lesson block. `periods` lists its periods (`[2, 3]` is a 120-minute double lesson).
+3. `by` says whose lesson it is: `"class"` → read `cells["<class>"]` (e.g. `cells["3"]`); `"division"` → read `cells["<division>"]` in lower case (e.g. `cells["l"]`).
+4. The cell is a subject id: its name is `subjects[id].ja` (or `.en`). If the id is a key of `electives` (e.g. `soc-bckl`), the lesson is the student's chosen elective, one of the listed subject ids; without a choice, show the subject's own name and `detail`.
+5. A key listed in the slot's `changed` differs from the usual timetable.
+6. Times: the day's `bells` if it has one (a set name, explicit times, or `null` for unknown), otherwise `bells[<day type>]`, where the day type is the day's `type` (`"a"` 午前特, `"p"` 午後特) or `"normal"`. A set may name another set. A double lesson runs from the start of its first period to the end of its last.
+7. Room: `columns` maps each class and division to a room (`room`). Subjects with `combined: true` gather students from several divisions, so they have no single room.
+
+Example: on 2026-12-01, class 3 / division L has 1: 化学 (chem), 2–3: 英語 (en), 4: 社会BCKL (soc-bckl, the student's social studies elective), 5–6: 国語 (ja).
+
+## Links with settings
+
+The site reads the selection from the address, e.g. https://igarinpiano.github.io/pre-tokuhen/?class=3&division=l&soc-bckl=pol
+
+- `class`: 1–8; `division`: a, b, c, k, l, m, n, o
+- electives: `soc-abn`, `soc-bckl` (geo, jh, wh, pol), `geo-pol` (geo, pol), `sci-ab` (chem-b, bio-b, earth-b), `sci-bc` (bio-b, earth-b)
+- optional: `lang` (ja, en), `theme=xp`
+
+## Other
+
+- [Repository](https://github.com/igarinpiano/pre-tokuhen): source, issues and the report form for mistakes.
+- [個人時間割表](https://igarinpiano.github.io/pre-tokuhen/comparison/%E5%80%8B%E4%BA%BA%E6%99%82%E9%96%93%E5%89%B2%E8%A1%A8.html): a one-page weekly table generated from the same data.

@@ -227,6 +227,8 @@ function customPalette(hex, cards, onPhoto = false) {
 const toHex = (r, g, b) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 
 const fontFamily = () => getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
+// Clock times, as on the page (--font-mono in css/style.css: SF Mono on Apple devices).
+const monoFamily = () => getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "ui-monospace, monospace";
 
 /* ---------- Text that fits a box ---------- */
 
@@ -455,7 +457,7 @@ function drawDay(ctx, c, area, p, family, u) {
     ctx.fillStyle = col.ink;
     if (stacked) {
       ctx.globalAlpha = 0.8;
-      ctx.font = `400 ${tSize}px ${family}`;
+      ctx.font = `400 ${tSize}px ${monoFamily()}`;
       ctx.textBaseline = "top";
       ctx.fillText(times[0], px, y + pad * 0.8);
       ctx.textBaseline = "bottom";
@@ -1306,8 +1308,8 @@ export function openWallpaperEditor(dlg, { model, sel, view, date, summary }) {
   if (!dlg.open) dlg.showModal();
   frameEl.focus({ preventScroll: true });
 
-  // Draw once the fonts for every word in the picture are in (the Japanese web font comes in
-  // pieces, loaded as the page needs them), or after a short wait without them.
+  // Draw once the fonts for every word in the picture are in (system fonts are there at once; a
+  // font the browser loads on demand may not be), or after a short wait without them.
   const words = new Set();
   const probe = document.createElement("canvas").getContext("2d");
   const fillText = probe.fillText.bind(probe);

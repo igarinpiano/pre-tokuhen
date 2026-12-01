@@ -4,11 +4,18 @@ import { icons } from "./icons.js";
 import { Model } from "./model.js";
 import { addDays, mondayOf, detectedCalendar, formatLong, formatMedium, formatUpdated, getCalendar, setCalendar, todayISO } from "./format.js";
 import { createScrubber } from "./scrubber.js";
-import { openWallpaperEditor } from "./wallpaper.js";
 import { createCalendar } from "./calendar.js";
 import { esc, renderDay, renderTimeline, renderWeek, weekRange } from "./views.js";
-import { setupXP, xpActive } from "./xp.js";
-import { setupNotifications } from "./notify.js";
+
+// Only what the first view needs is imported above. The rest loads when it is used, or once the
+// timetable is on screen (see afterFirstView): like a camera app that shows the viewfinder and
+// the shutter button first.
+const xpActive = document.documentElement.classList.contains("xp"); // set by index.html
+const later = {
+  wallpaper: () => import("./wallpaper.js"),
+  notify: () => import("./notify.js"),
+  xp: () => import("./xp.js"),
+};
 
 const $ = (id) => document.getElementById(id);
 const DATA_URL = "data/timetable.json";
@@ -68,7 +75,10 @@ function hash(text) {
 }
 
 async function fetchData() {
-  const res = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: "no-store" });
+  // On a first visit index.html has already started this request; use it once.
+  const early = window.ttPrefetch;
+  window.ttPrefetch = null;
+  const res = await (early || Promise.reject()).catch(() => fetch(`${DATA_URL}?t=${Date.now()}`, { cache: "no-store" }));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const text = await res.text();
   JSON.parse(text); // reject broken files before storing them
@@ -135,9 +145,12 @@ async function boot() {
       applyData(await fetchData());
     } catch {
       $("view").innerHTML = `<div class="empty-state"><p>${esc(t.loadError)}</p></div>`;
+      document.documentElement.classList.add("drawn");
       return;
     }
   }
+  // The footer waits for the first view (css/style.css), so it doesn't jump down when it appears.
+  document.documentElement.classList.add("drawn");
   // A Home Screen app opened again after a while starts on today's date, like opening it
   // afresh, rather than on whatever date it was left on.
   let hiddenAt = 0;
@@ -156,17 +169,36 @@ async function boot() {
     tick();
   });
   startClock();
-  notifications = setupNotifications({
-    button: $("notify-btn"),
-    dialog: $("notify-dialog"),
-    beta: betaMode,
-    isStandalone,
-    store,
-    selQuery,
-    selSummary,
-    isComplete,
-  });
   if (!navigator.onLine && cached) showBanner(t.offline);
+  afterFirstView();
+}
+
+// Once the timetable is on screen and the browser is idle: the bell button (it shows only with
+// ?beta=1 or when notifications are on, but has to check the subscription either way), then the
+// modules that load on demand, so they are ready (and cached for offline use) before they are
+// needed. Last, the service worker may check the app's files for a new version: only now, so
+// this page never mixes files from two versions.
+function afterFirstView() {
+  const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 300));
+  idle(async () => {
+    try {
+      const { setupNotifications } = await later.notify();
+      notifications = setupNotifications({
+        button: $("notify-btn"),
+        dialog: $("notify-dialog"),
+        beta: betaMode,
+        isStandalone,
+        store,
+        selQuery,
+        selSummary,
+        isComplete,
+      });
+    } catch {
+      /* offline before this was ever cached; the bell stays hidden */
+    }
+    await later.wallpaper().catch(() => {});
+    navigator.serviceWorker?.controller?.postMessage("check-update");
+  });
 }
 
 /* ---------- Clock: the now line and the change of day ---------- */
@@ -460,7 +492,8 @@ function openPrintDialog() {
 
 /* ---------- Wallpaper ---------- */
 
-function openWallpaperDialog() {
+async function openWallpaperDialog() {
+  const { openWallpaperEditor } = await later.wallpaper();
   openWallpaperEditor($("wallpaper-dialog"), {
     model,
     sel: state.sel,
@@ -909,6 +942,11 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
     reloading = true;
     location.reload();
   });
+  // The service worker found a new version of the app's files (see sw.js); it is used from the
+  // next load. Offer to load it now.
+  navigator.serviceWorker.addEventListener("message", (e) => {
+    if (e.data === "app-updated") showBanner(t.appUpdated, t.updateApply, () => location.reload());
+  });
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 
@@ -922,7 +960,7 @@ const repeat = (date, count, fn) => {
   return d;
 };
 const xpUI = xpActive
-  ? setupXP({
+  ? (await later.xp()).setupXP({
       get model() {
         return model;
       },

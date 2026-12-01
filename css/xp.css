@@ -31,8 +31,8 @@ html.xp:root {
   --xp-frame: #0831d9;
   --xp-field: #7f9db9;
   --xp-taskbar-h: 46px;
-  --xp-font: Tahoma, "MS UI Gothic", "Meiryo UI", "BIZ UDPGothic", "Hiragino Sans", system-ui, sans-serif;
-  --xp-title-font: "Trebuchet MS", Tahoma, "BIZ UDPGothic", "Hiragino Sans", sans-serif;
+  --xp-font: Tahoma, "MS UI Gothic", "Meiryo UI", "Hiragino Sans", system-ui, sans-serif;
+  --xp-title-font: "Trebuchet MS", Tahoma, "Hiragino Sans", sans-serif;
   --xp-titlebar: linear-gradient(180deg, #0997ff, #0053ee 8%, #0050ee 40%, #06f 88%, #06f 93%, #005bff 95%, #003dd7 96%, #003dd7);
 }
 
