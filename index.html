@@ -4,13 +4,62 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>前期特編 時間割</title>
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-W3M47WBH"></script>
+    <!-- What the page needs, in the order it needs it (see "How the page loads" in README.md):
+         the timetable first, everything else once it is on screen. -->
+    <script>
+      (function () {
+        // First visit (no saved copy of the timetable): start downloading it now, alongside the
+        // scripts, instead of after them. js/app.js picks up this request.
+        try {
+          if (!localStorage.getItem("tt:data")) {
+            window.ttPrefetch = fetch("data/timetable.json?t=" + Date.now(), { cache: "no-store" });
+            window.ttPrefetch.catch(function () {});
+          }
+        } catch (e) {}
+        // ?theme=xp: the Windows XP-style skin (css/xp.css, js/xp.js). Decided here, before the
+        // page draws, so only XP pages download it. A Home Screen app that lost its address falls
+        // back to the saved one.
+        try {
+          var q = location.search;
+          var standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+          if (standalone && !/[?&](class|division)=/.test(q)) q = "?" + (localStorage.getItem("tt:query") || "");
+          if (/[?&]theme=xp(&|$)/i.test(q)) {
+            document.documentElement.classList.add("xp");
+            document.write('<link rel="stylesheet" href="css/xp.css" /><link rel="modulepreload" href="js/xp.js" />');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="stylesheet" href="css/style.css" />
+    <!-- The modules the first view needs, fetched in parallel rather than one level of imports at a
+         time. The wallpaper editor, notifications and the XP skin load later, when used. -->
+    <link rel="modulepreload" href="js/app.js" />
+    <link rel="modulepreload" href="js/i18n.js" />
+    <link rel="modulepreload" href="js/config.js" />
+    <link rel="modulepreload" href="js/icons.js" />
+    <link rel="modulepreload" href="js/model.js" />
+    <link rel="modulepreload" href="js/format.js" />
+    <link rel="modulepreload" href="js/views.js" />
+    <link rel="modulepreload" href="js/scrubber.js" />
+    <link rel="modulepreload" href="js/calendar.js" />
+    <!-- Google Tag Manager: loaded once the page has drawn and settled, so it never competes with
+         the timetable for the network or the main thread. -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
+      addEventListener("load", function () {
+        var go = function () {
+          var s = document.createElement("script");
+          s.async = true;
+          s.src = "https://www.googletagmanager.com/gtm.js?id=GTM-W3M47WBH";
+          document.head.appendChild(s);
+        };
+        if ("requestIdleCallback" in window) requestIdleCallback(go, { timeout: 3000 });
+        else setTimeout(go, 1500);
+      });
     </script>
-    <meta name="description" content="Timetable for the third-year special program (Nov 30 – Jan 15)." />
+    <meta name="description" content="前期特編（令和8年度 3学年、2026年11月30日〜2027年1月15日）の時間割。クラス・講座・選択科目ごとに、日・週・タイムラインで表示します。Timetable for the third-year special program." />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)" />
@@ -21,23 +70,33 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="css/style.css" />
-    <!-- ?theme=xp: the Windows XP-style skin (css/xp.css, js/xp.js). Decided here, before the
-         page draws. A Home Screen app that lost its address falls back to the saved one. -->
-    <script>
-      (function () {
-        try {
-          var q = location.search;
-          var standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-          if (standalone && !/[?&](class|division)=/.test(q)) q = "?" + (localStorage.getItem("tt:query") || "");
-          if (/[?&]theme=xp(&|$)/i.test(q)) document.documentElement.classList.add("xp");
-        } catch (e) {}
-      })();
+    <!-- For AI assistants and other programs: a plain-text guide and the data itself. -->
+    <link rel="alternate" type="text/plain" href="llms.txt" title="Guide for AI assistants" />
+    <link rel="alternate" type="application/json" href="data/timetable.json" title="Timetable data" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "前期特編 時間割",
+        "alternateName": "Tokuhen Timetable",
+        "url": "https://igarinpiano.github.io/pre-tokuhen/",
+        "inLanguage": ["ja", "en"],
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Any",
+        "description": "Timetable for the third-year special program (前期特編), November 30, 2026 to January 15, 2027, by class, division and electives.",
+        "isAccessibleForFree": true,
+        "subjectOf": {
+          "@type": "Dataset",
+          "name": "前期特編 時間割データ",
+          "temporalCoverage": "2026-11-30/2027-01-18",
+          "distribution": {
+            "@type": "DataDownload",
+            "encodingFormat": "application/json",
+            "contentUrl": "https://igarinpiano.github.io/pre-tokuhen/data/timetable.json"
+          }
+        }
+      }
     </script>
-    <link rel="stylesheet" href="css/xp.css" />
   </head>
   <body>
     <div class="banner" id="update-banner" role="status" hidden></div>
@@ -91,7 +150,14 @@
     <div id="print-area" aria-hidden="true"></div>
     <style id="print-page-style"></style>
 
-    <noscript>This timetable needs JavaScript.</noscript>
+    <noscript>
+      <p>この時間割の表示には JavaScript が必要です。This timetable needs JavaScript.</p>
+      <p>
+        <a href="data/timetable.json">時間割データ（JSON）</a> ·
+        <a href="llms.txt">データの読み方（llms.txt）</a> ·
+        <a href="https://github.com/igarinpiano/pre-tokuhen">GitHub</a>
+      </p>
+    </noscript>
     <script type="module" src="js/app.js"></script>
   </body>
 </html>
