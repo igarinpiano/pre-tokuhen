@@ -413,7 +413,8 @@ function renderSettingsChip() {
   else if (state.settingsOpen === null) state.settingsOpen = false;
   chip.hidden = !ready;
   chip.innerHTML = `${icons.settings(18)}<span class="settings-chip-text">${esc(selSummary())}</span>${icons.chevronDown(16)}`;
-  chip.setAttribute("aria-label", t.settings);
+  // The name read out includes the text on the button (WCAG "label in name").
+  chip.setAttribute("aria-label", `${t.settings}: ${selSummary()}`);
   chip.setAttribute("aria-expanded", String(state.settingsOpen));
   document.documentElement.classList.toggle("settings-collapsed", !state.settingsOpen);
 }
@@ -791,7 +792,11 @@ const scheduleFit = () => {
 };
 
 function showDate(date) {
-  $("date-btn").innerHTML = `${icons.calendar(18)}<span>${esc(formatLong(date))}</span>`;
+  const btn = $("date-btn");
+  btn.innerHTML = `${icons.calendar(18)}<span>${esc(formatLong(date))}</span>`;
+  // Named even where the date text is hidden (the XP skin on phones shows only the icon).
+  btn.setAttribute("aria-label", formatLong(date));
+  btn.title = t.pickDate;
   fitMasthead();
 }
 

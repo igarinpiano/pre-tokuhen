@@ -327,7 +327,10 @@ export function renderTimeline(root, ctx) {
     width: () => (pageScroll ? docEl.clientWidth : scroller.clientWidth),
     max: () => (pageScroll ? docEl.scrollWidth : scroller.scrollWidth),
     right: () => (pageScroll ? docEl.clientWidth : scroller.getBoundingClientRect().right),
-    by: (dx, smooth) => (pageScroll ? window : scroller).scrollBy({ left: dx, behavior: smooth ? "smooth" : "auto" }),
+    // To an absolute position, never by a distance: a new glide that starts while the last one
+    // is still moving would otherwise be measured from the wrong place (Safari adds the distance
+    // to where the last glide was heading), and the timeline would stop past the date.
+    to: (x, smooth) => (pageScroll ? window : scroller).scrollTo({ left: x, behavior: smooth ? "smooth" : "auto" }),
   };
   const labelRight = () => root.querySelector(".tl-label")?.getBoundingClientRect().right || 0;
 
@@ -357,6 +360,14 @@ export function renderTimeline(root, ctx) {
     aim = null;
     aimDate = null;
     clearTimeout(aimTimer);
+  };
+  // A glide that ended (or gave up) somewhere else is put right, rather than the date shown
+  // there being taken as the selected one.
+  const landAim = () => {
+    if (aim === null) return;
+    if (Math.abs(pos.left() - aim) > 1) pos.to(aim, false);
+    stopAim();
+    report();
   };
   // The user taking over the scroll ends the glide.
   for (const type of ["wheel", "pointerdown", "touchstart"]) {
@@ -388,6 +399,7 @@ export function renderTimeline(root, ctx) {
   };
   const scrollTarget = pageScroll ? window : scroller;
   scrollTarget.addEventListener("scroll", onScroll, { passive: true });
+  scrollTarget.addEventListener("scrollend", landAim, { passive: true, signal });
   const onResize = () => {
     if (pageScroll) setViewportWidth();
     onScroll();
@@ -400,18 +412,15 @@ export function renderTimeline(root, ctx) {
     scrollTo(date, smooth = false) {
       const h = headers.find((x) => x.dataset.date >= date) || headers[headers.length - 1];
       if (!h) return;
-      const dx = h.getBoundingClientRect().left - labelRight();
+      const dest = Math.max(0, Math.min(pos.max() - pos.width(), pos.left() + h.getBoundingClientRect().left - labelRight()));
       stopAim();
       if (smooth) {
-        aim = Math.max(0, Math.min(pos.max() - pos.width(), pos.left() + dx));
+        aim = dest;
         aimDate = date;
-        // In case the glide never quite arrives.
-        aimTimer = setTimeout(() => {
-          stopAim();
-          report();
-        }, 1500);
+        // In case the glide never quite arrives (and for browsers without "scrollend").
+        aimTimer = setTimeout(landAim, 1500);
       }
-      pos.by(dx, smooth);
+      pos.to(dest, smooth);
       requestAnimationFrame(report);
     },
     // Week steps for other controls (the XP theme's taskbar and keys).
