@@ -29,6 +29,10 @@ The site reads the selection from the address, e.g. https://igarinpiano.github.i
 - electives: `soc-abn`, `soc-bckl` (geo, jh, wh, pol), `geo-pol` (geo, pol), `sci-ab` (chem-b, bio-b, earth-b), `sci-bc` (bio-b, earth-b)
 - optional: `lang` (ja, en), `theme=xp`
 
+## In the browser (beta)
+
+With `beta=1` in the address, the page registers WebMCP tools (`document.modelContext`) where the browser supports them: `get_timetable`, `get_term_overview`, `show_timetable` and `set_selection`. It also links an Agentic Resource Discovery manifest, [ard.json](https://igarinpiano.github.io/pre-tokuhen/ard.json).
+
 ## Other
 
 - [Repository](https://github.com/igarinpiano/pre-tokuhen): source, issues and the report form for mistakes.

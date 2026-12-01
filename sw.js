@@ -10,7 +10,7 @@
 // Other pages under the scope, such as comparison/, come from the network when online and from
 // the cache when offline. Timetable data is never cached here; the app keeps its own copy and
 // asks before updating.
-const CACHE = "tokuhen-v34";
+const CACHE = "tokuhen-v35";
 const SHELL = [
   "./",
   "index.html",
@@ -28,6 +28,7 @@ const SHELL = [
   "js/scrubber.js",
   "js/views.js",
   "js/wallpaper.js",
+  "js/webmcp.js",
   "js/xp.js",
   "icons/icon.svg",
   "manifest.webmanifest",

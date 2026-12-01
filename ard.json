@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "@context": "https://agenticresourcediscovery.org/context/v1",
+      "identifier": "urn:air:igarinpiano.github.io:pre-tokuhen:timetable-data",
+      "displayName": "前期特編 時間割データ (Tokuhen Timetable data)",
+      "type": "application/json",
+      "url": "https://igarinpiano.github.io/pre-tokuhen/data/timetable.json",
+      "description": "The whole timetable of the third-year special program (前期特編), November 30, 2026 to January 18, 2027: lessons by class (1–8) and division (A, B, C, K, L, M, N, O), electives, rooms, bell times and all-day events. How to read it: https://igarinpiano.github.io/pre-tokuhen/llms.txt",
+      "capabilities": ["Timetable", "SchoolSchedule"],
+      "tags": ["timetable", "school", "時間割", "前期特編"],
+      "representativeQueries": [
+        "12月3日の3組L講座の時間割は？",
+        "What lessons does class 3, division L have on 2026-12-03?",
+        "Which days are the K-pack mock exam and the Common Test?",
+        "明日の1限は何時から？"
+      ]
+    }
+  ]
+}
