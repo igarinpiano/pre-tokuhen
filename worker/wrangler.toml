@@ -14,6 +14,11 @@ VAPID_SUBJECT = "https://igarinpiano.github.io/pre-tokuhen/"
 # The public half of the VAPID key; the site has the same value in js/config.js.
 VAPID_PUBLIC_KEY = "BF51eG2pHEoVi4ffLbe9PR-974_vodl6UkmoUZhOVdlHWFfVGDfcNrIxC0Cgg-UrMNP9D-whtVNHttoWcsZORbU"
 
+# Workers Logs: keeps console output and errors for 3 days (dashboard → Workers → tokuhen-push → Logs).
+# About 1,500 events a day, well inside the free plan's 200,000.
+[observability]
+enabled = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "tokuhen-push"
