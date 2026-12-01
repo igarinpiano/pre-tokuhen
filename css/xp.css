@@ -15,8 +15,8 @@ html.xp:root {
   --hover-tint: rgb(49 106 197 / 0.1);
   --accent: #316ac5;
   --accent-soft: #eef2fb;
-  --today: #d4351c;
-  --today-tint: rgb(212 53 28 / 0.06);
+  --today: #b52b16;
+  --today-tint: rgb(181 43 22 / 0.06);
   --tint-l: 92%;
   --text-l: 24%;
   --bar-l: 46%;
@@ -88,6 +88,8 @@ html.xp :focus-visible { outline: 1px dotted #000; outline-offset: -3px; }
     6px 8px 24px -6px rgb(0 0 0 / 0.5);
 }
 html.xp-max .xp-desktop { padding: 0; }
+/* The title bar and menu bar, grouped as one labelled region (a landmark for screen readers). */
+.xp-chrome { flex: none; }
 html.xp-max .xp-window { max-width: none; border-radius: 0; }
 html.xp-max .xp-titlebar { border-radius: 0; }
 

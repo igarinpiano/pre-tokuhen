@@ -10,8 +10,8 @@
   --hover-tint: rgb(29 29 31 / 0.07);
   --accent: #1d1d1f;
   --accent-soft: #f1f1f2;
-  --today: #df3640;
-  --today-tint: rgb(223 54 64 / 0.06);
+  --today: #c4303a;
+  --today-tint: rgb(196 48 58 / 0.06);
   --tint-l: 92%;
   --text-l: 27%;
   --bar-l: 46%;
@@ -428,8 +428,8 @@ button.cal-day:hover { background: var(--surface); }
   display: inline-block;
   padding: 1px 8px;
   border-radius: 999px;
-  /* A little darker than --today so the small white text keeps a 4.5:1 contrast in both themes. */
-  background: #d0303a;
+  /* The light theme's --today in both themes, so the small white text keeps a 4.5:1 contrast. */
+  background: #c4303a;
   color: #fff;
   font-size: 0.62em;
   vertical-align: 0.2em;
@@ -439,7 +439,8 @@ button.cal-day:hover { background: var(--surface); }
 .empty-state p { margin: 0; }
 
 .subj-name { font-weight: 700; }
-.subj-detail, .subj-room { color: color-mix(in srgb, currentColor 72%, transparent); }
+/* Secondary text stays lighter than the subject name but keeps a 4.5:1 contrast on the box. */
+.subj-detail, .subj-room { color: color-mix(in srgb, currentColor 86%, var(--fill, var(--bg))); }
 .badge-changed {
   display: inline-block;
   padding: 0 6px;
@@ -461,7 +462,7 @@ button.cal-day:hover { background: var(--surface); }
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
-  color: color-mix(in srgb, currentColor 64%, transparent);
+  color: color-mix(in srgb, currentColor 92%, var(--fill, var(--bg)));
 }
 .slot-time.is-end { margin-top: auto; padding-top: 3px; }
 
@@ -917,10 +918,22 @@ html:not(.drawn) .foot { visibility: hidden; }
 
 /* ---------- Past days ---------- */
 
-.tl-cell.is-past, .tl-event.is-past,
-.wk-cell.is-past, .wk-event.is-past, .wk-off.is-past { opacity: 0.42; }
+/* Greyed out: the subject colors go (--s: 0) and the text takes the muted grey, which still
+   reads at 4.5:1 or more. Fading with opacity would make the text too faint to read. */
+@media screen {
+  .tl-cell.is-past, .tl-event.is-past,
+  .wk-cell.is-past, .wk-event.is-past, .wk-off.is-past,
+  .day-body.is-past .day-slot, .day-body.is-past .event-card {
+    --s: 0;
+    --fill: var(--surface);
+    color: var(--muted);
+    background-color: var(--surface);
+    box-shadow: none;
+  }
+  :is(.wk-cell, .day-body).is-past :is(.slot-time, .subj-detail, .subj-room, .group-keys),
+  .day-body.is-past .day-slot :is(.slot-time, .subj-detail, .subj-room) { color: inherit; }
+}
 .tl-date.is-past, .wk-date.is-past, .cal-day.is-past { color: var(--muted); }
-.day-body.is-past { opacity: 0.5; }
 
 /* ---------- Printing ---------- */
 
@@ -1124,8 +1137,8 @@ html:not(.drawn) .foot { visibility: hidden; }
     --hover-tint: rgb(29 29 31 / 0.07);
     --accent: #1d1d1f;
     --accent-soft: #f1f1f2;
-    --today: #df3640;
-    --today-tint: rgb(223 54 64 / 0.06);
+    --today: #c4303a;
+    --today-tint: rgb(196 48 58 / 0.06);
     --tint-l: 92%;
     --text-l: 27%;
     --bar-l: 46%;

@@ -190,14 +190,17 @@ export function createScrubber(root, { model, days, onPick }) {
   root.addEventListener("pointerup", (e) => {
     if (touch && e.pointerId === touch.id) {
       cancelAnimationFrame(raf);
-      // A tap picks where the finger lifted; so does a quick flick that ended before the
-      // next frame could start the drag.
-      if (touch.intent === "pending" || (touch.intent === "scrub" && !dragging)) pickAt(e.clientX);
+      // A tap picks where the finger lifted, and so does every drag: the last move may still
+      // have been waiting for the next frame (cancelled above), so a quick slide to the end of
+      // the strip would otherwise stop a few days short of it.
+      if (touch.intent !== "ignore") pickAt(e.clientX);
       if (touch.intent !== "ignore" && lastPicked && lastPicked !== touch.before) {
         undo = { date: touch.before, until: Date.now() + 1500 };
       }
       touch = null;
       settle();
+    } else if (dragging) {
+      pickAt(e.clientX); // the mouse, likewise
     }
     end();
   });

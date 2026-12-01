@@ -71,6 +71,7 @@ function wrap() {
   const win = document.createElement("div");
   win.className = "xp-window";
   win.innerHTML = `
+    <div class="xp-chrome" role="region" aria-label="${esc(t.appTitle)}">
     <div class="xp-titlebar">
       <span class="xp-title-icon">${icons.logo(16)}</span>
       <span class="xp-title-text" id="xp-title">${esc(t.appTitle)}</span>
@@ -79,7 +80,8 @@ function wrap() {
         <button type="button" class="xp-tb xp-tb-close" id="xp-leave" aria-label="${esc(t.xpLeave)}" title="${esc(t.xpLeave)}">${xpIcons.close}</button>
       </span>
     </div>
-    <div class="xp-menubar" id="xp-menubar" role="menubar"></div>`;
+    <div class="xp-menubar" id="xp-menubar" role="menubar"></div>
+    </div>`;
   win.append(masthead);
 
   const main = document.createElement("div");
