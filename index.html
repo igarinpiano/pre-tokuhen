@@ -41,6 +41,7 @@
     <link rel="modulepreload" href="js/format.js" />
     <link rel="modulepreload" href="js/views.js" />
     <link rel="modulepreload" href="js/scrubber.js" />
+    <link rel="modulepreload" href="js/status.js" />
     <link rel="modulepreload" href="js/calendar.js" />
     <!-- Google Tag Manager: loaded once the page has drawn and settled, so it never competes with
          the timetable for the network or the main thread. -->
@@ -130,7 +131,11 @@
         <div class="segmented" id="view-tabs" role="tablist"></div>
       </div>
 
-      <div class="scrubber" id="scrubber"></div>
+      <!-- On phones, the date strip and the bar under it are pinned to the bottom together. -->
+      <div class="dock">
+        <div class="scrubber" id="scrubber"></div>
+        <div class="now-status" id="now-status" hidden></div>
+      </div>
     </header>
 
     <main id="view" class="view" tabindex="-1"></main>

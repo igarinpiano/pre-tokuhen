@@ -13,6 +13,9 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
 - Arrow keys: ← / → move by a school day in every view (Shift+← / → by a week), and Return
   opens the selected day from the week or timeline view. On phones the date strip is pinned to
   the bottom of the screen, so the thumb can slide through the days in any view.
+- On phones, a slim bar under the date strip shows the lesson now (left), the next lesson (right)
+  and a countdown to the end of this lesson or the start of the next (middle). It is there on
+  school days from midnight until the last lesson ends, when the day's bell times are known.
 - Keyboard friendly: every control is a real button or select (so Vimium's link hints reach
   them), the timeline has previous/next week buttons, and the date strip moves by a day with the
   arrow keys once focused. Add `vimium=1` to the address to make the timeline scroll the page
@@ -232,7 +235,7 @@ camera app that shows the viewfinder and the shutter button before the other con
 | What | Where it comes from | When |
 | --- | --- | --- |
 | `index.html`, `css/style.css` | Service worker cache (network on a first visit) | At once |
-| Modules for the first view: `app.js`, `i18n.js`, `config.js`, `icons.js`, `model.js`, `format.js`, `views.js`, `scrubber.js`, `calendar.js` | Same; listed as `modulepreload` in `index.html`, so they download in parallel | At once |
+| Modules for the first view: `app.js`, `i18n.js`, `config.js`, `icons.js`, `model.js`, `format.js`, `views.js`, `scrubber.js`, `status.js`, `calendar.js` | Same; listed as `modulepreload` in `index.html`, so they download in parallel | At once |
 | Timetable data | The copy saved in `localStorage` (`tt:data`); on a first visit, a request `index.html` starts before the scripts | At once |
 | Your class, division and electives | The address (or `tt:query` for a Home Screen app) | At once |
 | `css/xp.css`, `js/xp.js` | Cache or network | Only with `theme=xp` |

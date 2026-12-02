@@ -4,6 +4,7 @@ import { icons } from "./icons.js";
 import { Model } from "./model.js";
 import { addDays, mondayOf, detectedCalendar, formatLong, formatMedium, formatUpdated, getCalendar, setCalendar, todayISO } from "./format.js";
 import { createScrubber } from "./scrubber.js";
+import { createStatus } from "./status.js";
 import { createCalendar } from "./calendar.js";
 import { esc, renderDay, renderTimeline, renderWeek, weekRange } from "./views.js";
 
@@ -55,6 +56,7 @@ const betaMode = ["1", "true", "on"].includes(
 let model = null;
 let notifications = null;
 let scrubber = null;
+let status = null;
 let calendar = null;
 let timeline = null;
 const state = {
@@ -429,6 +431,7 @@ function updateSel(patch) {
   renderSetupHint();
   renderShortcutButton();
   notifications?.selChanged();
+  status?.update();
   if (!hadPersonal && state.sel.class && state.sel.division && !store.get("tt:view") && wide()) state.view = "timeline";
   renderTabs();
   renderView();
@@ -883,6 +886,19 @@ function build() {
   const fresh = old.cloneNode(false);
   old.replaceWith(fresh);
   scrubber = createScrubber(fresh, { model, days, onPick: (d) => setDate(d) });
+  // The bar under the strip (phones, not the XP look): reads the model and settings as they are
+  // on every tick, so it only needs starting once.
+  if (!status) {
+    status = createStatus($("now-status"), {
+      getModel: () => model,
+      getSel: () => state.sel,
+      enabled: () => phoneLayout.matches && !xpActive,
+      onToggle: (on) => document.documentElement.classList.toggle("has-status", on),
+    });
+    phoneLayout.addEventListener("change", () => status.update());
+  } else {
+    status.update();
+  }
   if (!calendar) {
     calendar = createCalendar($("date-btn"), $("calendar"), {
       getModel: () => model,
