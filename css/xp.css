@@ -56,7 +56,7 @@ html.xp body {
 }
 
 /* The regular date strip (ticks) is replaced by the taskbar. */
-html.xp .scrubber { display: none !important; }
+html.xp .scrubber, html.xp .now-status { display: none !important; }
 html.xp .brand { display: none; }
 html.xp .view-head .stepper { display: none; }
 html.xp :focus-visible { outline: 1px dotted #000; outline-offset: -3px; }

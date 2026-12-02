@@ -897,23 +897,51 @@ html:not(.drawn) .foot { visibility: hidden; }
 
 /* ---------- Phones: the date strip sits at the bottom of the screen ---------- */
 
+/* On wider screens the dock is not a box of its own: the strip stays in the header's grid. */
+.dock { display: contents; }
+.now-status { display: none; }
+
 @media (max-width: 640px), (hover: none) and (pointer: coarse) {
-  .scrubber {
+  .dock {
+    display: block;
     position: fixed;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 40;
-    padding: 26px 16px calc(env(safe-area-inset-bottom) + 6px);
+    padding-bottom: env(safe-area-inset-bottom);
     background: color-mix(in srgb, var(--bg) 90%, transparent);
     -webkit-backdrop-filter: blur(14px);
     backdrop-filter: blur(14px);
     border-top: 1px solid var(--line);
   }
+  .scrubber { padding: 26px 16px 6px; }
   .scrub-bubble { top: 0; }
   .scrub-today { top: 6px; }
   .view-head .stepper { display: none; }
   body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
+  html.has-status body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px + 24px); }
+
+  /* The lesson now, a countdown, the next lesson (js/status.js). */
+  .now-status {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 10px;
+    /* --ns-side: wider than 16px where the screen's rounded corners need it (js/status.js). */
+    padding: 0 var(--ns-side, 16px) 6px;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+  .ns-side { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ns-next { text-align: right; }
+  .ns-tag { margin-right: 5px; font-size: 11px; color: var(--muted); }
+  .ns-name { font-weight: 600; }
+  .ns-name[class*="g-"] { color: hsl(var(--h) calc(55% * var(--s)) var(--text-l)); }
+  .ns-quiet { font-weight: 400; color: var(--muted); }
+  .ns-count { text-align: center; }
+  .ns-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
 }
 
 /* ---------- Past days ---------- */
@@ -1157,7 +1185,7 @@ html:not(.drawn) .foot { visibility: hidden; }
   .now-line { display: none !important; }
 
   /* Printing from the browser's own menu: the current view, without the controls. */
-  html:not(.printing) :is(.settings-row, .settings-panel, .nav-row, .scrubber, .foot, .banner, .shortcut-btn, .notify-btn, .calendar) { display: none !important; }
+  html:not(.printing) :is(.settings-row, .settings-panel, .nav-row, .scrubber, .now-status, .foot, .banner, .shortcut-btn, .notify-btn, .calendar) { display: none !important; }
   html:not(.printing) .date-btn { border: 0; padding: 0; }
   html:not(.printing) .wk-scroll, html:not(.printing) .tl-scroll { overflow: visible; }
 
