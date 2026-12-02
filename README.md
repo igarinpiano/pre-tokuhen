@@ -245,6 +245,20 @@ camera app that shows the viewfinder and the shutter button before the other con
 | New versions of the app's files | Network, checked by `sw.js` | After the above, so one page never mixes two versions; used from the next load, with an **Update** banner |
 | Google Tag Manager | Network | After the page's `load` event, when the browser is idle |
 
+To see the order on a phone-like setup, with times, sizes and a filmstrip of the screen:
+
+```
+node scripts/trace-load.mjs --local --warm      # this checkout; or give a URL instead of --local
+```
+
+It prints every request (when it started and finished, its size, whether it came from the
+network, the HTTP cache or the service worker, and what asked for it) and the milestones (first
+paint, the timetable on screen, largest paint), and writes an HTML report with the filmstrip and
+the waterfall on one time axis. `--network`, `--cpu` and `--device` set the conditions (slow 4G
+and a 4× slower CPU on an iPhone 13 by default), `--trace` also saves a Chrome trace for
+DevTools or Perfetto, and `--help` lists everything. It needs Playwright
+(`npm install --no-save playwright && npx playwright install chromium`).
+
 `sw.js` lists the app's files in `SHELL`. A change to any of them reaches users without raising
 `CACHE`; raise it only when the list itself changes.
 
