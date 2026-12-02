@@ -54,6 +54,45 @@ function side(lesson, tag, fallback) {
   return `${tagText ? `<span class="ns-tag">${esc(tagText)}</span>` : ""}<span class="ns-name${lesson.group ? ` g-${lesson.group}` : ""}">${esc(name)}</span>`;
 }
 
+/* ---------- Rounded screen corners (Home Screen app on iPhone) ---------- */
+
+// In Safari the toolbar sits under the page, but a Home Screen app runs to the very bottom of
+// the screen, whose corners are rounded. CSS has no value for that radius, so it comes from
+// the screen size (iPhones in points, portrait), as published for each model. Two models can
+// share a size; the larger radius is listed. An unknown iPhone with a home indicator gets 55.
+const CORNER_RADIUS = {
+  "375x812": 44, // X, XS, 11 Pro (39); 12 mini, 13 mini (44)
+  "414x896": 41.5, // XR, 11 (41.5); XS Max, 11 Pro Max (39)
+  "390x844": 47.33, // 12, 12 Pro, 13, 13 Pro, 14, 16e
+  "428x926": 53.33, // 12 Pro Max, 13 Pro Max, 14 Plus
+  "393x852": 55, // 14 Pro, 15, 15 Pro, 16
+  "430x932": 55, // 14 Pro Max, 15 Plus, 15 Pro Max, 16 Plus
+  "402x874": 62, // 16 Pro, 17, 17 Pro
+  "440x956": 62, // 16 Pro Max, 17 Pro Max
+};
+
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+// The screen's corner radius in CSS pixels, or 0 where the page does not reach the corners.
+// `bottomInset` is env(safe-area-inset-bottom): 0 on phones without rounded corners.
+function screenCornerRadius(bottomInset) {
+  if (!isStandalone() || bottomInset <= 0) return 0;
+  const key = `${Math.min(screen.width, screen.height)}x${Math.max(screen.width, screen.height)}`;
+  return CORNER_RADIUS[key] || 55;
+}
+
+// How far in from the side the screen edge is, `y` pixels above the bottom. iPhone corners are
+// "continuous" (they ease into the straight edges, starting about 1.5 radii from the corner),
+// so a circle a quarter larger than the radius stands in for the curve, erring on the outside.
+function cornerInset(radius, y) {
+  const r = radius * 1.25;
+  if (y >= r) return 0;
+  const d = r - Math.max(0, y);
+  return r - Math.sqrt(r * r - d * d);
+}
+
+/* ---------- The bar ---------- */
+
 export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
   let timer = 0;
   let shown = false;
@@ -64,11 +103,29 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
   const countEl = root.querySelector(".ns-count");
   const nextEl = root.querySelector(".ns-next");
 
+  // Keeps the text clear of the rounded corners, with the same gap from the curve as the
+  // bar's usual side gutter would leave from a square corner. Measured at the bar's lowest
+  // point, where the curve reaches furthest in, so it follows wherever the bar is placed.
+  const GUTTER = 16;
+  function fitCorners() {
+    if (root.hidden) return;
+    const dock = root.closest(".dock") || root.parentElement;
+    const radius = screenCornerRadius(parseFloat(getComputedStyle(dock).paddingBottom) || 0);
+    let side = GUTTER;
+    if (radius) {
+      const bottom = window.innerHeight - root.getBoundingClientRect().bottom;
+      side = Math.max(GUTTER, Math.ceil(cornerInset(radius, bottom) + GUTTER / 2));
+    }
+    root.style.setProperty("--ns-side", `${side}px`);
+  }
+  addEventListener("resize", fitCorners);
+
   const setShown = (on) => {
     if (on === shown) return;
     shown = on;
     root.hidden = !on;
     onToggle?.(on);
+    fitCorners();
   };
 
   function render() {

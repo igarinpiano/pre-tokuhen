@@ -920,7 +920,7 @@ html:not(.drawn) .foot { visibility: hidden; }
   .scrub-today { top: 6px; }
   .view-head .stepper { display: none; }
   body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px); }
-  html.has-status body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px + 30px); }
+  html.has-status body { padding-bottom: calc(env(safe-area-inset-bottom) + 96px + 24px); }
 
   /* The lesson now, a countdown, the next lesson (js/status.js). */
   .now-status {
@@ -928,10 +928,8 @@ html:not(.drawn) .foot { visibility: hidden; }
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: baseline;
     gap: 10px;
-    margin: 0 16px 6px;
-    padding: 5px 10px;
-    border-radius: 9px;
-    background: var(--surface);
+    /* --ns-side: wider than 16px where the screen's rounded corners need it (js/status.js). */
+    padding: 0 var(--ns-side, 16px) 6px;
     font-size: 13px;
     line-height: 1.35;
     white-space: nowrap;
