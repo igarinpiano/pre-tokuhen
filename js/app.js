@@ -886,19 +886,6 @@ function build() {
   const fresh = old.cloneNode(false);
   old.replaceWith(fresh);
   scrubber = createScrubber(fresh, { model, days, onPick: (d) => setDate(d) });
-  // The bar under the strip (phones, not the XP look): reads the model and settings as they are
-  // on every tick, so it only needs starting once.
-  if (!status) {
-    status = createStatus($("now-status"), {
-      getModel: () => model,
-      getSel: () => state.sel,
-      enabled: () => phoneLayout.matches && !xpActive,
-      onToggle: (on) => document.documentElement.classList.toggle("has-status", on),
-    });
-    phoneLayout.addEventListener("change", () => status.update());
-  } else {
-    status.update();
-  }
   if (!calendar) {
     calendar = createCalendar($("date-btn"), $("calendar"), {
       getModel: () => model,
@@ -920,6 +907,21 @@ function build() {
   $("copyright").innerHTML = `© 2026 Igarin. <a href="${esc(config.repo)}/blob/main/LICENSE" target="_blank" rel="noopener">${esc(t.license)}</a>`;
   setDate(state.date, { scroll: false });
   renderView();
+  // The bar under the strip (phones, not the XP look). Started after the view, in the same task,
+  // so both reach the screen in the same frame and the page is laid out once: the bar measures
+  // itself against the screen's corners, which would otherwise lay out the page without the
+  // timetable first. It reads the model and settings on every tick, so it only starts once.
+  if (!status) {
+    status = createStatus($("now-status"), {
+      getModel: () => model,
+      getSel: () => state.sel,
+      enabled: () => phoneLayout.matches && !xpActive,
+      onToggle: (on) => document.documentElement.classList.toggle("has-status", on),
+    });
+    phoneLayout.addEventListener("change", () => status.update());
+  } else {
+    status.update();
+  }
 }
 
 /* ---------- Global events ---------- */
