@@ -307,6 +307,8 @@ button.cal-day:hover { background: var(--surface); }
   font-size: 14px;
   color: var(--muted);
 }
+/* The view tabs follow a finger sliding across them; vertical scrolling still passes through. */
+#view-tabs, #view-tabs button { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .segmented button[aria-selected="true"],
 .segmented button[aria-pressed="true"] {
   background: var(--bg);

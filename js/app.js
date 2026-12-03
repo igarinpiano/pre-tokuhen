@@ -934,7 +934,71 @@ function setView(view) {
   renderTabs();
   renderView();
 }
+// Sliding a finger (or dragging the mouse) along the tabs moves the selection with it, and the
+// view under the finger when it lifts is the one shown. A tap still picks its tab by the click below.
+let tabSlide = null;
+let suppressTabClick = false;
+const tabAt = (x) => {
+  const buttons = [...$("view-tabs").querySelectorAll("[data-view]")];
+  let best = buttons[0];
+  let bestDist = Infinity;
+  for (const b of buttons) {
+    const r = b.getBoundingClientRect();
+    const d = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    if (d < bestDist) [best, bestDist] = [b, d];
+  }
+  return best?.dataset.view;
+};
+const previewTab = (view) => {
+  for (const b of $("view-tabs").querySelectorAll("[data-view]")) {
+    b.setAttribute("aria-selected", String(b.dataset.view === view));
+  }
+};
+$("view-tabs").addEventListener("pointerdown", (e) => {
+  if (!model || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  tabSlide = { id: e.pointerId, x: e.clientX, y: e.clientY, sliding: false, view: state.view };
+});
+$("view-tabs").addEventListener("pointermove", (e) => {
+  if (!tabSlide || e.pointerId !== tabSlide.id) return;
+  if (!tabSlide.sliding) {
+    const mx = Math.abs(e.clientX - tabSlide.x);
+    const my = Math.abs(e.clientY - tabSlide.y);
+    if (mx < 8 && my < 8) return;
+    if (mx < my) {
+      tabSlide = null; // a vertical scroll
+      return;
+    }
+    tabSlide.sliding = true;
+    try {
+      $("view-tabs").setPointerCapture(e.pointerId);
+    } catch {
+      /* capture is optional */
+    }
+  }
+  const view = tabAt(e.clientX);
+  if (view && view !== tabSlide.view) {
+    tabSlide.view = view;
+    previewTab(view);
+  }
+});
+const endTabSlide = (e, commit) => {
+  if (!tabSlide || e.pointerId !== tabSlide.id) return;
+  const { sliding } = tabSlide;
+  const view = sliding && commit ? tabAt(e.clientX) : null;
+  tabSlide = null;
+  if (!sliding) return;
+  suppressTabClick = true;
+  setTimeout(() => (suppressTabClick = false), 350);
+  if (view && view !== state.view) setView(view);
+  else renderTabs();
+};
+$("view-tabs").addEventListener("pointerup", (e) => endTabSlide(e, true));
+$("view-tabs").addEventListener("pointercancel", (e) => endTabSlide(e, false));
 $("view-tabs").addEventListener("click", (e) => {
+  if (suppressTabClick) {
+    suppressTabClick = false;
+    return;
+  }
   const b = e.target.closest("[data-view]");
   if (b) setView(b.dataset.view);
 });
