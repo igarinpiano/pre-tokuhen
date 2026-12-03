@@ -1,13 +1,14 @@
 // Notification server for the timetable (beta). See worker/README.md.
 //
 // HTTP (called by the site):
-//   POST /subscribe    { subscription, sel, lang, welcome }  save or refresh a subscription
+//   POST /subscribe    { subscription, sel, lang, prefs, welcome }  save or refresh a subscription
 //   POST /unsubscribe  { endpoint }                          forget it
 //   POST /test         { endpoint }                          send a test notification
 // Cron (every minute): notices timetable changes, and sends the reminders before lessons.
+// Each device chooses which of these it gets and when (prefs, see timetable.js).
 
 import { Vapid, sendPush } from "./push.js";
-import { changeMessage, dayMessage, dueReminders, jst, nextMessage, parseSel, strings } from "./timetable.js";
+import { anyDue, changeMessage, dayMessage, dueReminders, formatPrefs, jst, nextMessage, parsePrefs, parseSel, strings } from "./timetable.js";
 
 const MAX_SUBSCRIPTIONS = 3000;
 const PER_INVOCATION = 20; // pushes sent by one invocation; more are handed to fresh invocations
@@ -64,6 +65,10 @@ function cleanSel(query) {
 }
 
 const cleanLang = (l) => (l === "en" ? "en" : "ja");
+
+// The settings in their shortest form ("" = the defaults). Undefined when not sent, so a page
+// from before settings existed keeps what the device chose.
+const cleanPrefs = (q) => (typeof q === "string" && q.length <= 200 ? formatPrefs(parsePrefs(q)) : undefined);
 
 function vapid(env) {
   return new Vapid({ publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT });
@@ -151,6 +156,7 @@ async function handle(req, env) {
     if (!sub) return json({ error: "bad subscription" }, 400, headers);
     const sel = cleanSel(body.sel);
     const lang = cleanLang(body.lang);
+    const prefs = cleanPrefs(body.prefs);
     if (!sel) return json({ error: "bad selection" }, 400, headers);
     const exists = await env.DB.prepare("SELECT 1 FROM subscriptions WHERE endpoint = ?").bind(sub.endpoint).first();
     if (!exists) {
@@ -159,11 +165,11 @@ async function handle(req, env) {
     }
     const now = Date.now();
     await env.DB.prepare(
-      `INSERT INTO subscriptions (endpoint, p256dh, auth, sel, lang, created, updated, failures)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, 0)
-       ON CONFLICT(endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, sel = ?4, lang = ?5, updated = ?6, failures = 0`,
+      `INSERT INTO subscriptions (endpoint, p256dh, auth, sel, lang, prefs, created, updated, failures)
+       VALUES (?1, ?2, ?3, ?4, ?5, COALESCE(?7, ''), ?6, ?6, 0)
+       ON CONFLICT(endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, sel = ?4, lang = ?5, prefs = COALESCE(?7, prefs), updated = ?6, failures = 0`,
     )
-      .bind(sub.endpoint, sub.p256dh, sub.auth, sel, lang, now)
+      .bind(sub.endpoint, sub.p256dh, sub.auth, sel, lang, now, prefs ?? null)
       .run();
     let welcome = null;
     if (body.welcome) {
@@ -202,12 +208,12 @@ async function getState(env) {
 const setState = (env, k, v) =>
   env.DB.prepare("INSERT INTO state (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2").bind(k, String(v));
 
-// Groups subscriptions by what they see, so each text is written once per selection.
+// Groups subscriptions by what they see and chose, so each text is written once per group.
 function groups(subs) {
   const out = new Map();
   for (const s of subs) {
-    const k = `${s.lang}|${s.sel}`;
-    if (!out.has(k)) out.set(k, { lang: s.lang, sel: parseSel(s.sel), subs: [] });
+    const k = `${s.lang}|${s.sel}|${s.prefs || ""}`;
+    if (!out.has(k)) out.set(k, { lang: s.lang, sel: parseSel(s.sel), prefs: parsePrefs(s.prefs || ""), subs: [] });
     out.get(k).subs.push(s);
   }
   return [...out.values()];
@@ -250,28 +256,42 @@ export async function tick(env, nowMs) {
     writes.push(setState(env, "pending_hash", ""), setState(env, "pending_runs", 0));
   }
 
-  // Reminders due since the last run (made up for if a few runs were missed).
+  // Reminders due since the last run (made up for if a few runs were missed). Which ones
+  // depends on each device's settings; first a cheap check whether anyone could have one.
   const last = Number(state.last_tick || 0);
   const behind = last ? Math.min(nowMinute - last, CATCH_UP) : 1;
-  const due = behind > 0 ? dueReminders(data, today, minute - behind, minute) : [];
+  const from = minute - behind;
+  const maybeDue = behind > 0 && anyDue(data, today, from, minute);
 
   // Save progress before sending, so a run that fails halfway never sends twice.
   await env.DB.batch(writes);
-  if (!due.length && !changes) return { due: 0, changes: false, jobs: 0 };
+  if (!maybeDue && !changes) return { due: 0, changes: false, jobs: 0 };
 
-  const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth, sel, lang FROM subscriptions").all();
+  const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth, sel, lang, prefs FROM subscriptions").all();
   const jobs = [];
+  let dueCount = 0;
   for (const g of groups(subs)) {
     const messages = [];
-    if (changes) {
+    if (changes && g.prefs.change) {
       const m = changeMessage(changes[0], changes[1], today, minute, g.sel, g.lang);
       if (m) messages.push([m, { ttl: 12 * 3600, urgency: "normal", topic: "change" }]);
     }
+    const due = maybeDue ? dueReminders(data, today, from, minute, g.prefs) : [];
+    dueCount += due.length;
     for (const r of due) {
       const left = r.start === null ? null : r.start - minute;
-      const m = r.kind === "day" ? dayMessage(data, today, g.sel, g.lang) : nextMessage(data, today, r.slot, g.sel, g.lang, left);
-      // Worth nothing once the lesson has started.
-      const ttl = left === null ? 3 * 3600 : left * 60;
+      let m, ttl;
+      if (r.kind === "eve") {
+        m = dayMessage(data, r.date, g.sel, g.lang, g.prefs, true);
+        ttl = 10 * 3600; // still of use the next morning
+      } else if (r.kind === "day") {
+        m = dayMessage(data, today, g.sel, g.lang, g.prefs);
+        // Until the first lesson starts (a list at a fixed time may come later than that).
+        ttl = left > 0 ? left * 60 : 3 * 3600;
+      } else {
+        m = nextMessage(data, today, r.slot, g.sel, g.lang, left, g.prefs);
+        ttl = left * 60; // worth nothing once the lesson has started
+      }
       if (m) messages.push([m, { ttl, urgency: "high", topic: r.kind }]);
     }
     for (const [message, opts] of messages) {
@@ -279,7 +299,7 @@ export async function tick(env, nowMs) {
     }
   }
   await deliver(env, jobs);
-  return { due: due.length, changes: Boolean(changes), jobs: jobs.length };
+  return { due: dueCount, changes: Boolean(changes), jobs: jobs.length };
 }
 
 export default {

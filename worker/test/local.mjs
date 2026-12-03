@@ -101,6 +101,9 @@ const count = (msgs, pred) => msgs.filter(pred).length;
 
 try {
   // 24 students in class 3 / division L, one in class 1 / division A who reads English.
+  // Two of class 3 chose their own settings: 23 wants the list at 7:00, reminders 5 minutes
+  // before, no rooms and no change notices; 22 also wants the next day's list at 20:00.
+  const PREFS = { 23: "day=t0700&next=5&chg=0&room=0", 22: "eve=2000" };
   for (let i = 0; i < 25; i++) {
     const ecdh = createECDH("prime256v1");
     ecdh.generateKeys();
@@ -110,6 +113,7 @@ try {
       subscription: { endpoint: `${PUSH}/push/${i}`, keys: { p256dh: b64u(ecdh.getPublicKey()), auth: dev.auth } },
       sel: i === 24 ? "class=1&division=a&soc-abn=geo&sci-ab=bio-b" : "class=3&division=l&soc-bckl=pol&lang=ja",
       lang: i === 24 ? "en" : "ja",
+      prefs: PREFS[i] ?? "",
       welcome: i === 0,
     });
     assert.equal(res.status, 200);
@@ -124,10 +128,22 @@ try {
   assert.equal((await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/0`, keys: { p256dh: b64u(devices.get("0").ecdh.getPublicKey()), auth: devices.get("0").auth } }, sel: "class=3" })).status, 400);
   assert.equal((await post("/internal/send", [])).status, 403);
 
-  // 8:30 on Mon 30 Nov: the day's list for everyone (25 > 20, so handed to two invocations).
-  let got = await cron("2026-11-29T23:30:00Z");
-  assert.equal(got.length, 25, devLog.slice(-2000));
-  assert.equal(count(got, (m) => m.title === "今日の時間割 11/30（月）"), 24);
+  // 7:00 on Mon 30 Nov: the day's list for 23 only.
+  let got = await cron("2026-11-29T22:00:00Z");
+  assert.deepEqual(got.map((m) => m.id), ["23"]);
+  assert.equal(got[0].title, "今日の時間割 11/30（月）");
+  assert.equal(got[0].body.split("\n")[0], "1時間目 8:40 化学");
+  assert.equal(got[0].ttl, 100 * 60, "until period 1");
+
+  // A page from before the settings existed sends none: the device keeps its own.
+  const d23 = devices.get("23");
+  assert.equal((await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/23`, keys: { p256dh: b64u(d23.ecdh.getPublicKey()), auth: d23.auth } }, sel: "class=3&division=l&soc-bckl=pol", lang: "ja" })).status, 200);
+
+  // 8:30: the day's list for everyone else (24 > 20, so handed to two invocations).
+  got = await cron("2026-11-29T23:30:00Z");
+  assert.equal(got.length, 24, devLog.slice(-2000));
+  assert.ok(!got.some((m) => m.id === "23"));
+  assert.equal(count(got, (m) => m.title === "今日の時間割 11/30（月）"), 23);
   const en = got.find((m) => m.id === "24");
   assert.equal(en.title, "Today: Mon, Nov 30");
   assert.match(en.body, /^P1 8:40 Basic Biology\nP2–3 9:45 Japanese Room 231/);
@@ -143,14 +159,18 @@ try {
   served = JSON.stringify(changed);
   assert.equal((await cron("2026-11-29T23:32:00Z")).length, 0, "change waits a run");
   got = await cron("2026-11-29T23:33:00Z");
-  assert.equal(got.length, 24, "class 3 only");
+  assert.equal(got.length, 23, "class 3 only, and not 23, who turned change notices off");
   assert.equal(got[0].body, "12/2（水） 1–2時間目: 数学② → 国語");
   assert.equal((await cron("2026-11-29T23:34:00Z")).length, 0, "sent once");
 
-  // The runs from 8:35 to 9:34 were missed; the 9:35 run still sends the 9:45 lesson.
+  // 8:35: 23's reminder five minutes before period 1, without the room.
+  got = await cron("2026-11-29T23:35:00Z");
+  assert.deepEqual(got.map((m) => [m.id, m.title, m.body]), [["23", "あと5分：化学", "1時間目 · 8:40〜9:35"]]);
+
+  // The runs from 8:36 to 9:34 were missed; the 9:35 run still sends the 9:45 lesson.
   goneIds.add("5"); // this device was removed: the push service answers 410
   got = await cron("2026-11-30T00:35:00Z");
-  assert.equal(got.length, 25);
+  assert.equal(got.length, 24, "all but 23, whose comes at 9:40");
   assert.equal(got.find((m) => m.id === "0").title, "あと10分：英語");
   assert.equal(got.find((m) => m.id === "0").body, "2–3時間目 · 9:45〜11:45 · 234教室");
   console.log("9:35:", JSON.stringify(got.find((m) => m.id === "0")));
@@ -168,6 +188,16 @@ try {
   assert.equal(got.find((m) => m.id === "24").title, "In 10 min: Geography");
   assert.ok(!got.some((m) => m.id === "5" || m.id === "1"));
   console.log("12:30:", got.length, "messages");
+
+  // 20:00: tomorrow's list for 22.
+  got = await cron("2026-11-30T11:00:00Z");
+  assert.deepEqual(got.map((m) => [m.id, m.title, m.topic]), [["22", "明日の時間割 12/1（火）", "eve"]]);
+  console.log("20:00:", JSON.stringify(got[0].body));
+
+  // 22 changes its mind: no more evening list.
+  const d22 = devices.get("22");
+  await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/22`, keys: { p256dh: b64u(d22.ecdh.getPublicKey()), auth: d22.auth } }, sel: "class=3&division=l&soc-bckl=pol", lang: "ja", prefs: "eve=0" });
+  assert.equal((await cron("2026-12-01T11:00:00Z")).length, 0);
 
   console.log("local end-to-end: all good");
 } catch (err) {

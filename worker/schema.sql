@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   auth TEXT NOT NULL,
   sel TEXT NOT NULL,              -- class, division and electives, e.g. "class=3&division=l&soc-bckl=pol"
   lang TEXT NOT NULL,             -- "ja" or "en"
+  prefs TEXT NOT NULL DEFAULT '', -- what to send and when, e.g. "day=t0700&next=5" ("" = the defaults; see src/timetable.js)
   created INTEGER NOT NULL,       -- ms since 1970
   updated INTEGER NOT NULL,
   failures INTEGER NOT NULL DEFAULT 0
