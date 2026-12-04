@@ -104,7 +104,10 @@ the same; only the interface changes (`css/xp.css`, `js/xp.js`):
 
 With `beta=1` in the address, a bell button turns on notifications for the chosen class,
 division and electives: timetable changes, the next lesson 10 minutes before it starts, and the
-day's timetable 10 minutes before the first lesson. On iPhone and iPad they work only in the
+day's timetable 10 minutes before the first lesson. Each device can change these in the same
+sheet: turn any of them off, send the day's timetable earlier or at a fixed time (6:00–8:00),
+send the reminders 5–20 minutes before, add the next day's timetable the evening before
+(19:00–22:00), and leave rooms or times out of the texts. On iPhone and iPad they work only in the
 Home Screen app (iOS 16.4 or later), so add the page to the Home Screen with `beta=1` in its
 address. The cautions are shown once, before notifications are first turned on.
 

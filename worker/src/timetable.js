@@ -21,6 +21,7 @@ const S = {
     changed: "変更",
     mark: (x) => `（${x}）`,
     dayTitle: (date, type) => `今日の時間割 ${date}${type ? ` ${type}` : ""}`,
+    eveTitle: (date, type) => `明日の時間割 ${date}${type ? ` ${type}` : ""}`,
     nextTitle: (min, name) => `あと${min}分：${name}`,
     span: (a, b) => `${clock(a)}〜${clock(b)}`,
     from: (a) => `${clock(a)}〜`,
@@ -31,7 +32,7 @@ const S = {
     added: "時間割が追加されました",
     more: (n) => `ほか${n}件`,
     welcomeTitle: "通知がオンになりました",
-    welcomeBody: "時間割が変わったときと、授業の10分前にお知らせします。",
+    welcomeBody: "通知の内容と時刻は、通知の画面でいつでも変えられます。",
     testTitle: "テスト通知",
     testBody: "通知は届いています。",
   },
@@ -45,6 +46,7 @@ const S = {
     changed: "changed",
     mark: (x) => ` (${x})`,
     dayTitle: (date, type) => `Today: ${date}${type ? ` (${type})` : ""}`,
+    eveTitle: (date, type) => `Tomorrow: ${date}${type ? ` (${type})` : ""}`,
     nextTitle: (min, name) => `In ${min} min: ${name}`,
     span: (a, b) => `${clock(a)}–${clock(b)}`,
     from: (a) => `from ${clock(a)}`,
@@ -55,13 +57,17 @@ const S = {
     added: "Classes added",
     more: (n) => `${n} more`,
     welcomeTitle: "Notifications are on",
-    welcomeBody: "You'll hear about timetable changes, and about each lesson 10 minutes before it starts.",
+    welcomeBody: "You can change what you get and when at any time, from the notifications screen.",
     testTitle: "Test notification",
     testBody: "Notifications are getting through.",
   },
 };
 
 export const strings = (lang) => S[lang] || S.ja;
+
+export function addDays(iso, n) {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+}
 
 export function weekday(iso) {
   return new Date(`${iso}T00:00:00Z`).getUTCDay();
@@ -142,67 +148,146 @@ export function dayPlan(data, date, sel, lang) {
   return { type, lessons: (d.slots || []).map((s) => lesson(data, date, s, sel, lang)).filter(Boolean) };
 }
 
+/* ---------- Each student's settings ---------- */
+
+// What can be chosen on the site (js/notify.js has the same lists). Anything else is refused.
+export const CHOICES = {
+  dayLead: [10, 15, 30, 60], // the day's list this many minutes before the first lesson…
+  dayAt: ["06:00", "06:30", "07:00", "07:30", "08:00"], // …or at a fixed time
+  next: [5, 10, 15, 20], // each lesson this many minutes before it
+  eve: ["19:00", "20:00", "21:00", "22:00"], // the next day's list the evening before
+};
+
+// change: timetable changes. day: { lead } or { at } (minute of the day), or null for none.
+// next: minutes before each lesson, or null. eve: minute of the day, or null. room, time:
+// whether the lists and reminders show rooms and start times.
+export const DEFAULT_PREFS = Object.freeze({ change: true, day: { lead: 10 }, next: 10, eve: null, room: true, time: true });
+
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`;
+const fromHhmm = (v) => (/^\d{4}$/.test(v) ? toMinutes(`${v.slice(0, 2)}:${v.slice(2)}`) : NaN);
+const flag = (v, dflt) => (v === "0" ? false : v === "1" ? true : dflt);
+
+// "chg=0&day=t0700&next=5&eve=2000&room=0" → prefs. Missing or unknown values keep the default,
+// so an empty string is the default settings.
+export function parsePrefs(query) {
+  const p = new URLSearchParams(typeof query === "string" ? query : "");
+  const d = DEFAULT_PREFS;
+  const out = { change: flag(p.get("chg"), d.change), day: d.day, next: d.next, eve: d.eve, room: flag(p.get("room"), d.room), time: flag(p.get("time"), d.time) };
+  const day = p.get("day");
+  if (day === "0") out.day = null;
+  else if (/^b\d+$/.test(day || "") && CHOICES.dayLead.includes(Number(day.slice(1)))) out.day = { lead: Number(day.slice(1)) };
+  else if (/^t\d{4}$/.test(day || "") && CHOICES.dayAt.map(toMinutes).includes(fromHhmm(day.slice(1)))) out.day = { at: fromHhmm(day.slice(1)) };
+  const next = p.get("next");
+  if (next === "0") out.next = null;
+  else if (CHOICES.next.includes(Number(next))) out.next = Number(next);
+  const eve = p.get("eve");
+  if (eve === "0") out.eve = null;
+  else if (eve && CHOICES.eve.map(toMinutes).includes(fromHhmm(eve))) out.eve = fromHhmm(eve);
+  return out;
+}
+
+// The shortest string for these prefs: only what differs from the default ("" for none).
+export function formatPrefs(prefs) {
+  const d = DEFAULT_PREFS;
+  const p = new URLSearchParams();
+  const dayKey = (x) => (!x ? "0" : "at" in x ? `t${hhmm(x.at)}` : `b${x.lead}`);
+  if (prefs.change !== d.change) p.set("chg", prefs.change ? "1" : "0");
+  if (dayKey(prefs.day) !== dayKey(d.day)) p.set("day", dayKey(prefs.day));
+  if (prefs.next !== d.next) p.set("next", prefs.next ? String(prefs.next) : "0");
+  if (prefs.eve !== d.eve) p.set("eve", prefs.eve === null ? "0" : hhmm(prefs.eve));
+  if (prefs.room !== d.room) p.set("room", prefs.room ? "1" : "0");
+  if (prefs.time !== d.time) p.set("time", prefs.time ? "1" : "0");
+  return p.toString();
+}
+
 /* ---------- When to send ---------- */
 
-export const LEAD = 10; // minutes before a lesson
 export const NO_TIMES_SUMMARY = 7 * 60 + 30; // the day's list at 7:30 when no times are known
 
-// Reminders due in the minutes (from, to] of `date`: the day's list before its first lesson,
-// the next lesson before each of the others. Each: { slot, kind: "day" | "next", start }.
-export function dueReminders(data, date, from, to) {
+// Reminders due in the minutes (from, to] of `date` for one set of prefs. Each:
+// { slot, kind: "day" | "next" | "eve", start, date? }. "eve" is the next day's list (`date`).
+// When the day's list and the reminders come equally early, the list stands in for the
+// reminder of the first lesson, so it doesn't come twice.
+export function dueReminders(data, date, from, to, prefs = DEFAULT_PREFS) {
+  // (from, to] can span several minutes after a late or skipped run.
+  const hit = (at) => from < at && at <= to;
+  const out = [];
+  if (prefs.eve !== null && hit(prefs.eve)) {
+    const tomorrow = addDays(date, 1);
+    const t = data.days[tomorrow];
+    if (t && !t.event && t.slots && t.slots.length) out.push({ slot: null, kind: "eve", start: null, date: tomorrow });
+  }
   const d = data.days[date];
-  if (!d || d.event || !d.slots || !d.slots.length) return [];
+  if (!d || d.event || !d.slots || !d.slots.length) return out;
   const starts = d.slots.map((s) => {
     const t = times(data, date, s.periods);
     return t ? toMinutes(t[0]) : null;
   });
   const known = starts.filter((m) => m !== null);
-  if (!known.length) return from < NO_TIMES_SUMMARY && NO_TIMES_SUMMARY <= to ? [{ slot: null, kind: "day", start: null }] : [];
-  const first = Math.min(...known);
-  const out = [];
-  let daySent = false;
-  starts.forEach((start, slot) => {
-    if (start === null) return;
-    const at = start - LEAD;
-    // (from, to] can span several minutes after a late or skipped run; skip lessons already begun.
-    if (!(from < at && at <= to && to < start)) return;
-    if (start === first) {
-      // Slots that start together with the first one are covered by the day's list.
-      if (!daySent) out.push({ slot, kind: "day", start });
-      daySent = true;
-    } else out.push({ slot, kind: "next", start });
-  });
+  const first = known.length ? Math.min(...known) : null;
+  let covered = false; // the first lesson's reminder is in the day's list
+  if (prefs.day && "at" in prefs.day) {
+    if (hit(prefs.day.at)) out.push({ slot: null, kind: "day", start: first });
+  } else if (prefs.day && first === null) {
+    if (hit(NO_TIMES_SUMMARY)) out.push({ slot: null, kind: "day", start: null });
+  } else if (prefs.day) {
+    const at = first - prefs.day.lead;
+    // Skip it once the first lesson has begun.
+    if (hit(at) && to < first) out.push({ slot: null, kind: "day", start: first });
+    covered = prefs.day.lead === prefs.next;
+  }
+  if (prefs.next) {
+    starts.forEach((start, slot) => {
+      if (start === null || (covered && start === first)) return;
+      const at = start - prefs.next;
+      if (hit(at) && to < start) out.push({ slot, kind: "next", start });
+    });
+  }
   return out;
+}
+
+// Whether anyone, whatever they chose, could have a reminder in (from, to]: when nobody can,
+// the cron job doesn't read the subscriptions at all.
+export function anyDue(data, date, from, to) {
+  const none = { change: false, day: null, next: null, eve: null };
+  const probes = [
+    ...CHOICES.dayLead.map((lead) => ({ ...none, day: { lead } })),
+    ...CHOICES.dayAt.map((at) => ({ ...none, day: { at: toMinutes(at) } })),
+    ...CHOICES.next.map((next) => ({ ...none, next })),
+    ...CHOICES.eve.map((eve) => ({ ...none, eve: toMinutes(eve) })),
+  ];
+  return probes.some((p) => dueReminders(data, date, from, to, p).length > 0);
 }
 
 /* ---------- Texts ---------- */
 
-function lessonLine(l, s, withTime = true) {
+function lessonLine(l, s, prefs) {
   const parts = [s.period(l.periods)];
-  if (withTime && l.start) parts.push(clock(l.start));
+  if (prefs.time && l.start) parts.push(clock(l.start));
   parts.push(l.name);
-  if (l.room) parts.push(s.room(l.room));
+  if (prefs.room && l.room) parts.push(s.room(l.room));
   return parts.join(" ") + (l.changed ? s.mark(s.changed) : "");
 }
 
-export function dayMessage(data, date, sel, lang) {
+// The day's list. `tomorrow`: sent the evening before, titled so.
+export function dayMessage(data, date, sel, lang, prefs = DEFAULT_PREFS, tomorrow = false) {
   const s = strings(lang);
   const plan = dayPlan(data, date, sel, lang);
   if (!plan || plan.event || !plan.lessons.length) return null;
   return {
-    title: s.dayTitle(s.date(date), plan.type),
-    body: plan.lessons.map((l) => lessonLine(l, s)).join("\n"),
-    tag: "tt-day",
+    title: (tomorrow ? s.eveTitle : s.dayTitle)(s.date(date), plan.type),
+    body: plan.lessons.map((l) => lessonLine(l, s, prefs)).join("\n"),
+    tag: tomorrow ? "tt-eve" : "tt-day",
   };
 }
 
-export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft) {
+export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft, prefs = DEFAULT_PREFS) {
   const s = strings(lang);
   const l = lesson(data, date, data.days[date].slots[slotIndex], sel, lang);
   if (!l) return null;
   const parts = [s.period(l.periods)];
-  if (l.start && l.end) parts.push(s.span(l.start, l.end));
-  if (l.room) parts.push(s.room(l.room));
+  if (prefs.time && l.start && l.end) parts.push(s.span(l.start, l.end));
+  if (prefs.room && l.room) parts.push(s.room(l.room));
   if (l.changed) parts.push(s.changed);
   return { title: s.nextTitle(minutesLeft, l.name), body: parts.join(s.sep), tag: "tt-next" };
 }

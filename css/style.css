@@ -858,6 +858,32 @@ html:not(.drawn) .foot { visibility: hidden; }
 .notify-list { margin: 8px 0 0; padding-left: 1.3em; font-size: 14px; }
 .notify-list li + li { margin-top: 4px; }
 #notify-dialog .muted { margin-top: 12px; }
+.notify-prefs { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.notify-pref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.notify-pref + .notify-pref { border-top: 1px solid var(--line); }
+.notify-pref small { display: block; color: var(--muted); font-size: 12px; }
+.notify-pref select {
+  flex: none;
+  max-width: 55%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+}
+.notify-pref input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+#notify-dialog .notify-prefs-status { margin-top: 8px; min-height: 1.4em; }
+#notify-dialog .notify-prefs-status:empty { display: none; }
 
 /* ---------- Small screens ---------- */
 
