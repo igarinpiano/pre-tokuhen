@@ -111,6 +111,9 @@ send the reminders 5–20 minutes before, add the next day's timetable the eveni
 Home Screen app (iOS 16.4 or later), so add the page to the Home Screen with `beta=1` in its
 address. The cautions are shown once, before notifications are first turned on.
 
+Particular dates can be muted or get their own texts for everyone (kept on the server, not in
+this repository; see [Special days](worker/README.md#special-days)).
+
 The notifications come from a Cloudflare Worker in [`worker/`](worker/README.md); the site
 side is `js/notify.js` and the `push` handler in `sw.js`.
 

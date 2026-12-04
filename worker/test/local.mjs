@@ -199,6 +199,34 @@ try {
   await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/22`, keys: { p256dh: b64u(d22.ecdh.getPublicKey()), auth: d22.auth } }, sel: "class=3&division=l&soc-bckl=pol", lang: "ja", prefs: "eve=0" });
   assert.equal((await cron("2026-12-01T11:00:00Z")).length, 0);
 
+  // Special days, kept in the database (made-up texts): a greeting on the event day 1/5,
+  // and 1/16 muted.
+  const specials = {
+    "2027-01-05": { start: "08:40", day: { ja: { title: "あいさつ", body: "本文" }, en: { title: "Hello" } } },
+    "2027-01-16": { mute: true },
+  };
+  const sql = `INSERT INTO state (k, v) VALUES ('specials', '${JSON.stringify(specials).replace(/'/g, "''")}') ON CONFLICT(k) DO UPDATE SET v = excluded.v`;
+  await run(["d1", "execute", "tokuhen-push", "--local", "--persist-to", persist, "--command", sql]);
+  got = await cron("2027-01-04T23:30:00Z"); // 8:30 on 1/5
+  assert.equal(got.length, 22, "everyone with the list 10 minutes before (not 23, nor the two removed)");
+  assert.deepEqual([got.find((m) => m.id === "0").title, got.find((m) => m.id === "0").body], ["あいさつ", "本文"]);
+  // en has only a title: the rest is the usual English text (ja is used only when there's no en).
+  assert.equal(got.find((m) => m.id === "24").title, "Hello");
+  assert.match(got.find((m) => m.id === "24").body, /^Kawaijuku K-pack mock exam\nStarts at 8:40\./);
+  assert.ok(got.every((m) => m.ttl === 600 && m.topic === "day"));
+
+  // A change found on the muted 1/16 waits until 6:00 the next day.
+  const later = JSON.parse(served);
+  later.days["2027-01-19"] = later.days["2026-11-30"]; // a day after the muted one gets lessons
+  served = JSON.stringify(later);
+  assert.equal((await cron("2027-01-16T01:00:00Z")).length, 0);
+  assert.equal((await cron("2027-01-16T01:01:00Z")).length, 0, "muted");
+  assert.equal((await cron("2027-01-16T20:59:00Z")).length, 0, "5:59 on 1/17: night");
+  got = await cron("2027-01-16T21:00:00Z"); // 6:00 on 1/17, which isn't muted here
+  assert.equal(got.length, 22, "everyone but 23 (no change notices), 1 and 5");
+  assert.ok(got.every((m) => m.topic === "change"));
+  assert.equal(got.find((m) => m.id === "0").body, "1/19（火）: 時間割が追加されました");
+
   console.log("local end-to-end: all good");
 } catch (err) {
   console.error(err);

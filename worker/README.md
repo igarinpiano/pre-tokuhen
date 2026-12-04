@@ -25,16 +25,58 @@ When the day's timetable and the reminders come equally early, the timetable sta
 first lesson's reminder (as with the defaults); otherwise the first lesson gets one too. The cron
 job reads the subscriptions only in the minutes when some choice has something due.
 
+## Special days
+
+Particular dates can be muted or get their own texts, the same for everyone. These are kept in
+the database (the `specials` row of `state`), not in this public repository, so the texts
+aren't seen before they arrive. The format (`src/timetable.js` checks it):
+
+```json
+{
+  "2026-12-25": { "day": { "ja": { "after": "（追記）" }, "en": { "after": "(note)" } } },
+  "2026-12-28": { "start": "09:00", "day": { "ja": { "title": "（題）", "body": "（本文）" } } },
+  "2026-12-29": { "mute": true },
+  "2026-12-30": { "eve": true }
+}
+```
+
+| Key | What |
+| --- | --- |
+| `mute` | Nothing about that date: no lists, no reminders, no evening list the day before. Timetable changes found on it wait until 6:00 the next day. |
+| `day` | Texts for the day's list. On a day without lessons (an event, or no entry at all) a list is sent only when `day` is given, as "Today's plan": the event and its note. |
+| `eve` | The same for the next day's list, sent the evening before. |
+| `start` | When a day without lessons begins (`"HH:MM"`), for lists sent some minutes before the first lesson; without it they come at 7:30. |
+
+The lists still go only to devices that have them on, at their own times. A text (`ja`, `en`)
+can set `title`, `body` (in place of the usual one), and `before` / `after` (lines added above
+and below it); whatever it leaves out stays as usual, and `true` keeps the usual texts.
+English devices get the `ja` texts when there are no `en` ones. A file that fails the check is
+ignored as a whole (with an error in the logs), so it can't stop the usual notifications.
+
+Keep the file as `specials.json` in this folder (ignored by git), then:
+
+```
+node tools/specials.mjs preview specials.json          # what one student gets, minute by minute
+node tools/specials.mjs preview specials.json --lang en --prefs "day=t0700&eve=2100" --sel "class=1&division=a"
+node tools/specials.mjs sql specials.json > specials.sql
+npx wrangler d1 execute tokuhen-push --remote --file specials.sql
+npx wrangler d1 execute tokuhen-push --remote --command "SELECT v FROM state WHERE k = 'specials'"
+```
+
+The Worker reads it on every run, so a change takes effect within a minute without deploying.
+To remove all special days: `DELETE FROM state WHERE k = 'specials'`.
+
 It runs on the Workers Free plan (no card needed; over a limit it stops, it doesn't bill):
 one cron trigger, a D1 database, and Web Push written with Web Crypto (no packages).
 
 | File | What |
 | --- | --- |
 | `src/index.js` | HTTP endpoints for the site (`/subscribe`, `/unsubscribe`, `/test`) and the cron job |
-| `src/timetable.js` | Reads the timetable for one student; the notification texts |
+| `src/timetable.js` | Reads the timetable for one student; the notification texts; special days |
 | `src/push.js` | Web Push: payload encryption (RFC 8291) and VAPID signing (RFC 8292) |
 | `schema.sql` | The D1 tables |
 | `migrations/` | Changes to a database made with an older `schema.sql` |
+| `tools/specials.mjs` | Checks, previews and uploads the special days (above) |
 | `test/` | `npm test` (unit tests) and `node test/local.mjs` (the whole Worker under `wrangler dev`, with a fake push service) |
 
 ## Setting it up (once)
@@ -73,5 +115,6 @@ npx wrangler deploy
 npx wrangler tail                            # live logs
 ```
 
-The term ends on 15 January 2027. After that, remove the cron trigger (`crons = []`) and deploy,
+The term ends on 15 January 2027, and the timetable goes on to self-scoring day on 18 January.
+After that, remove the cron trigger (`crons = []`) and deploy,
 or delete the Worker in the Cloudflare dashboard.
