@@ -858,7 +858,14 @@ html:not(.drawn) .foot { visibility: hidden; }
 .notify-list { margin: 8px 0 0; padding-left: 1.3em; font-size: 14px; }
 .notify-list li + li { margin-top: 4px; }
 #notify-dialog .muted { margin-top: 12px; }
-.notify-prefs { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+/* One column no wider than the box: a select's full width must not stretch the rows past it. */
+.notify-prefs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
 .notify-pref {
   display: flex;
   align-items: center;
@@ -869,9 +876,11 @@ html:not(.drawn) .foot { visibility: hidden; }
   font-size: 14px;
 }
 .notify-pref + .notify-pref { border-top: 1px solid var(--line); }
+.notify-pref > span { min-width: 0; overflow-wrap: anywhere; }
 .notify-pref small { display: block; color: var(--muted); font-size: 12px; }
 .notify-pref select {
   flex: none;
+  min-width: 0;
   max-width: 55%;
   padding: 4px 6px;
   border: 1px solid var(--line);
@@ -882,6 +891,14 @@ html:not(.drawn) .foot { visibility: hidden; }
   font-weight: 700;
 }
 .notify-pref input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+/* Too narrow for a label and a menu side by side (large text, small screens): the menu takes
+   a line of its own under the label, at its full width. */
+.notify-prefs { container-type: inline-size; }
+@container (max-width: 280px) {
+  .notify-pref:has(select) { flex-wrap: wrap; row-gap: 6px; padding-block: 8px; }
+  .notify-pref:has(select) > span { flex: 1 0 100%; }
+  .notify-pref select { max-width: 100%; margin-left: auto; }
+}
 #notify-dialog .notify-prefs-status { margin-top: 8px; min-height: 1.4em; }
 #notify-dialog .notify-prefs-status:empty { display: none; }
 
@@ -972,6 +989,13 @@ html:not(.drawn) .foot { visibility: hidden; }
   .ns-quiet { font-weight: 400; color: var(--muted); }
   .ns-count { text-align: center; }
   .ns-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
+  /* Where a side does not fit, less is shown, step by step (fit() in js/status.js). */
+  .now-status:not([data-fit="0"]) .ns-period { display: none; }
+  .now-status:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) {
+    grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
+  }
+  .now-status:is([data-fit="3"], [data-fit="4"]) .ns-word { display: none; }
+  .now-status[data-fit="4"] .ns-count .ns-tag { display: none; }
 }
 
 /* ---------- Past days ---------- */

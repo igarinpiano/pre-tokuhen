@@ -48,11 +48,19 @@ function countdown(sec) {
 
 function side(lesson, tag, fallback) {
   if (!lesson) return `<span class="ns-name ns-quiet">${esc(fallback)}</span>`;
-  // Without a class or division, the period is all there is to show.
-  const tagText = [tag, lesson.name && t.periodTag(lesson.period)].filter(Boolean).join(" ");
+  // Without a class or division, the period is all there is to show. The word ("Next") and the
+  // period ("P4–5") are spans of their own, so that fit() can drop them when space is short.
+  const word = tag ? `<span class="ns-tag ns-word">${esc(tag)}</span>` : "";
+  const period = lesson.name ? `<span class="ns-tag ns-period">${esc(t.periodTag(lesson.period))}</span>` : "";
   const name = lesson.name || t.period(lesson.period);
-  return `${tagText ? `<span class="ns-tag">${esc(tagText)}</span>` : ""}<span class="ns-name${lesson.group ? ` g-${lesson.group}` : ""}">${esc(name)}</span>`;
+  return `${word}${period}<span class="ns-name${lesson.group ? ` g-${lesson.group}` : ""}">${esc(name)}</span>`;
 }
+
+// What the bar gives up, in order, when a side does not fit (large text or a narrow screen):
+// the periods, then the countdown's place in the middle (it moves left, so the next lesson gets
+// the rest of the width), then the word "Next", then the countdown's label. Names go last,
+// cut short with an ellipsis only when nothing else is left to drop.
+const FIT_STEPS = 4;
 
 /* ---------- Rounded screen corners (Home Screen app on iPhone) ---------- */
 
@@ -98,6 +106,7 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
   let shown = false;
   let lastHTML = "";
 
+  root.dataset.fit = "0";
   root.innerHTML = `<div class="ns-side ns-now"></div><div class="ns-count"></div><div class="ns-side ns-next"></div>`;
   const nowEl = root.querySelector(".ns-now");
   const countEl = root.querySelector(".ns-count");
@@ -120,12 +129,29 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
   }
   addEventListener("resize", fitCorners);
 
+  // scrollWidth is rounded to whole pixels and misses a cut of a fraction of one, which still
+  // costs a letter to the ellipsis; the text's own box is measured instead.
+  const range = document.createRange();
+  const overflows = () =>
+    [nowEl, nextEl].some((el) => {
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().width > el.getBoundingClientRect().width + 0.05;
+    });
+  function fit() {
+    if (root.hidden) return;
+    let level = 0;
+    root.dataset.fit = "0";
+    while (level < FIT_STEPS && overflows()) root.dataset.fit = String(++level);
+  }
+  addEventListener("resize", fit);
+
   const setShown = (on) => {
     if (on === shown) return;
     shown = on;
     root.hidden = !on;
     onToggle?.(on);
     fitCorners();
+    fit();
   };
 
   function render() {
@@ -146,15 +172,19 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
     else if (!prev) left = side(null, "", t.statusBefore);
     else left = side(null, "", next.s - prev.e >= 30 * 60 ? t.statusLunch : t.statusBreak);
     const right = side(next, t.statusNext, t.statusAfter);
-    const html = left + "\u0000" + right;
-    if (html !== lastHTML) {
+    const target = cur ? cur.e : next.s;
+    const time = countdown(target - sec);
+    // The countdown changes every second, but its width only when its length does (12:34 to 9:59).
+    const html = left + "\u0000" + right + "\u0000" + time.length;
+    const changed = html !== lastHTML;
+    if (changed) {
       lastHTML = html;
       nowEl.innerHTML = left;
       nextEl.innerHTML = right;
     }
-    const target = cur ? cur.e : next.s;
-    countEl.innerHTML = `<span class="ns-tag">${esc(cur ? t.statusUntilEnd : t.statusUntilStart)}</span><span class="ns-time">${countdown(target - sec)}</span>`;
+    countEl.innerHTML = `<span class="ns-tag">${esc(cur ? t.statusUntilEnd : t.statusUntilStart)}</span><span class="ns-time">${time}</span>`;
     setShown(true);
+    if (changed) fit();
   }
 
   // Ticks on the second, and not at all while the page is in the background.
