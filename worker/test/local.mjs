@@ -199,6 +199,58 @@ try {
   await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/22`, keys: { p256dh: b64u(d22.ecdh.getPublicKey()), auth: d22.auth } }, sel: "class=3&division=l&soc-bckl=pol", lang: "ja", prefs: "eve=0" });
   assert.equal((await cron("2026-12-01T11:00:00Z")).length, 0);
 
+  // Special days, kept in the database (made-up texts): the event day 1/5 gets notices from
+  // 8:40, a greeting goes once with each device's first notification of the year, and changes
+  // found during 1/16–17 wait until 19:00 on 1/17.
+  const specials = {
+    days: { "2027-01-05": { start: "08:40" }, "2027-01-16": { mute: true }, "2027-01-17": { mute: true, changes: "19:00" } },
+    once: [{ id: "hello", from: "2027-01-01", until: "2027-01-08", ja: { title: "あいさつ", before: "本文" }, en: { title: "Hello" } }],
+  };
+  const sql = `INSERT INTO state (k, v) VALUES ('specials', '${JSON.stringify(specials).replace(/'/g, "''")}') ON CONFLICT(k) DO UPDATE SET v = excluded.v`;
+  await run(["d1", "execute", "tokuhen-push", "--local", "--persist-to", persist, "--command", sql]);
+  // 25 is turned on in the new year (its time of creation set to 1/2 in the database).
+  {
+    const ecdh = createECDH("prime256v1");
+    ecdh.generateKeys();
+    const d25 = { ecdh, auth: b64u(randomBytes(16)) };
+    devices.set("25", d25);
+    await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/25`, keys: { p256dh: b64u(ecdh.getPublicKey()), auth: d25.auth } }, sel: "class=3&division=l&soc-bckl=pol", lang: "ja" });
+    await run(["d1", "execute", "tokuhen-push", "--local", "--persist-to", persist, "--command", `UPDATE subscriptions SET created = ${Date.parse("2027-01-02T12:00:00+09:00")} WHERE endpoint = '${PUSH}/push/25'`]);
+  }
+  const d2 = devices.get("2"); // 2 wants the next day's list at 20:00
+  await post("/subscribe", { subscription: { endpoint: `${PUSH}/push/2`, keys: { p256dh: b64u(d2.ecdh.getPublicKey()), auth: d2.auth } }, sel: "class=3&division=l&soc-bckl=pol", lang: "ja", prefs: "eve=2000" });
+
+  got = await cron("2027-01-04T11:00:00Z"); // 20:00 on 1/4: 2's first notification of the year
+  assert.deepEqual(got.map((m) => [m.id, m.title, m.topic]), [["2", "あいさつ", "eve"]]);
+  assert.match(got[0].body, /^本文\n明日の予定 1\/5（火）\n河合塾 Kパック模試 8:40〜\n8:40から始めます。/);
+  got = await cron("2027-01-04T22:00:00Z"); // 7:00 on 1/5: 23's list
+  assert.deepEqual(got.map((m) => [m.id, m.title]), [["23", "あいさつ"]]);
+  got = await cron("2027-01-04T23:30:00Z"); // 8:30: everyone else's list, 2's without the greeting
+  assert.equal(got.length, 23, "all but 23 and the two removed, and 25");
+  assert.equal(got.find((m) => m.id === "2").title, "今日の予定 1/5（火）");
+  assert.equal(count(got, (m) => m.title === "あいさつ"), 20);
+  assert.equal(got.find((m) => m.id === "0").body.split("\n").slice(0, 3).join("|"), "本文|今日の予定 1/5（火）|河合塾 Kパック模試 8:40〜");
+  assert.equal(got.find((m) => m.id === "24").title, "Hello");
+  assert.match(got.find((m) => m.id === "24").body, /^Today: Tue, Jan 5\nKawaijuku K-pack mock exam from 8:40\n/);
+  // A device turned on in the new year gets no greeting.
+  assert.equal(got.find((m) => m.id === "25")?.title, "今日の予定 1/5（火）");
+  assert.ok(got.every((m) => m.ttl === 600 && m.topic === "day"));
+  got = await cron("2027-01-04T23:35:00Z"); // 8:35: 23's reminder, without the greeting
+  assert.deepEqual(got.map((m) => [m.id, m.title, m.body]), [["23", "あと5分：河合塾 Kパック模試", "8:40〜"]]);
+
+  // A change found on the muted 1/16 waits until 19:00 on 1/17.
+  const later = JSON.parse(served);
+  later.days["2027-01-19"] = later.days["2026-11-30"]; // a day after the Common Test gets lessons
+  served = JSON.stringify(later);
+  assert.equal((await cron("2027-01-16T01:00:00Z")).length, 0);
+  assert.equal((await cron("2027-01-16T01:01:00Z")).length, 0, "muted");
+  assert.equal((await cron("2027-01-16T21:00:00Z")).length, 0, "6:00 on 1/17");
+  assert.equal((await cron("2027-01-17T09:59:00Z")).length, 0, "18:59 on 1/17");
+  got = await cron("2027-01-17T10:00:00Z"); // 19:00 on 1/17
+  assert.equal(got.length, 23, "everyone but 23 (no change notices), 1 and 5");
+  assert.ok(got.every((m) => m.topic === "change"));
+  assert.equal(got.find((m) => m.id === "0").body, "1/19（火）: 時間割が追加されました");
+
   console.log("local end-to-end: all good");
 } catch (err) {
   console.error(err);

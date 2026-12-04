@@ -1,15 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_PREFS, anyDue, changeMessage, dayMessage, dueReminders, formatPrefs, jst, nextMessage, parsePrefs, parseSel, toMinutes } from "../src/timetable.js";
+import {
+  DEFAULT_PREFS, anyDue, applyOnce, changeMessage, checkSpecials, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials,
+  pendingOnce, toMinutes,
+} from "../src/timetable.js";
 
 const data = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
 const sel = parseSel("class=3&division=l&soc-bckl=pol");
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // Runs the cron once a minute through the whole day, as the Worker does.
-const wholeDay = (date, prefs) => {
+const wholeDay = (date, prefs, specials) => {
   const out = [];
-  for (let m = 0; m < 1440; m++) out.push(...dueReminders(data, date, m - 1, m, prefs).map((r) => ({ ...r, at: m })));
+  for (let m = 0; m < 1440; m++) out.push(...dueReminders(data, date, m - 1, m, prefs, specials).map((r) => ({ ...r, at: m })));
   return out;
 };
 const hm = (r) => [r.kind, `${Math.floor(r.at / 60)}:${String(r.at % 60).padStart(2, "0")}`];
@@ -132,4 +135,151 @@ test("settings: what the texts show", () => {
   assert.equal(eve.title, "明日の時間割 12/1（火）");
   assert.equal(eve.tag, "tt-eve");
   assert.equal(dayMessage(data, "2026-12-01", sel, "en", DEFAULT_PREFS, true).title, "Tomorrow: Tue, Dec 1");
+});
+
+/* Special days. The texts here are made up; the real ones are kept in the database. */
+
+const specials = {
+  days: {
+    "2027-01-05": { start: "08:40", name: { ja: "模試1日目", en: "Mock exam, day 1" } },
+    "2027-01-06": {
+      sessions: [
+        { start: "09:00", end: "10:00", ja: "理科", en: "Science" },
+        { start: "10:30", ja: "数学" },
+      ],
+      day: { ja: { note: "" } },
+    },
+    "2026-12-07": { mute: true },
+    "2026-12-08": { day: { ja: { before: "前に添える" }, en: { after: "Added after" } } },
+    "2027-01-16": { mute: true },
+    "2027-01-17": { mute: true, changes: "19:00" },
+    "2027-01-18": { start: "08:40" },
+  },
+  once: [
+    { id: "hello", from: "2027-01-01", until: "2027-01-08", ja: { title: "あいさつ", before: "前文" }, en: { title: "Hello" } },
+    { id: "bye", from: "2027-01-17", ja: { before: "おつかれ" } },
+  ],
+};
+const morning = parsePrefs("eve=2000"); // the defaults, plus tomorrow's list at 20:00
+const dm = (date, lang = "ja", prefs = DEFAULT_PREFS, eve = false) => dayMessage(data, date, sel, lang, prefs, eve, specials);
+
+test("specials: checked, and a broken one is ignored", () => {
+  assert.deepEqual(checkSpecials(specials), []);
+  assert.deepEqual(checkSpecials({ x: 1, days: { "2027-02-30": { mute: "yes", start: "8:40", sessions: [{ end: "x" }], day: { fr: {}, ja: { titel: "x", body: 1 } }, y: 1 } }, once: [{ id: "A", from: "x", en: {} }] }), [
+    "unknown key x",
+    "2027-02-30: not a date",
+    "2027-02-30: unknown key y",
+    "2027-02-30.mute: must be true or false",
+    '2027-02-30.start: must be "HH:MM"',
+    '2027-02-30.sessions[0].start: must be "HH:MM"',
+    '2027-02-30.sessions[0].end: must be "HH:MM"',
+    "2027-02-30.sessions[0].ja: must be text",
+    "2027-02-30.day: unknown key fr",
+    "2027-02-30.day.ja: unknown key titel",
+    "2027-02-30.day.ja.body: must be text",
+    "once[0].id: must be lowercase letters, digits and -",
+    "once[0].from: must be a date",
+    "once[0].ja: missing",
+  ]);
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(parseSpecials("{"), { days: {}, once: [] });
+    assert.deepEqual(parseSpecials('{"days": {"2027-01-05": {"day": "hi"}}}'), { days: {}, once: [] });
+  } finally {
+    console.error = log;
+  }
+  assert.deepEqual(parseSpecials(JSON.stringify(specials)), specials);
+});
+
+test("specials: an event day with a start gets the usual notices", () => {
+  // Without specials nothing comes on 1/5 (an event day), nor the evening before.
+  assert.deepEqual(wholeDay("2027-01-05", morning), []);
+  assert.deepEqual(wholeDay("2027-01-04", morning), []);
+  // With a start: the evening list on 1/4, and on 1/5 the list 10 minutes before (it stands in
+  // for the reminder, as on school days), then tomorrow's list.
+  assert.deepEqual(wholeDay("2027-01-04", morning, specials).map(hm), [["eve", "20:00"]]);
+  assert.deepEqual(wholeDay("2027-01-05", morning, specials).map(hm), [["day", "8:30"], ["eve", "20:00"]]);
+  assert.deepEqual(wholeDay("2027-01-05", parsePrefs("day=t0700&next=5"), specials).map(hm), [["day", "7:00"], ["next", "8:35"]]);
+  assert.deepEqual(dm("2027-01-05"), { title: "今日の予定 1/5（火）", body: "模試1日目 8:40〜\n8:40から始めます。共通テストで持ち込める時計を持参すること（教室の時計は外します）。詳細は後日提示。", tag: "tt-day" });
+  assert.equal(dm("2027-01-05", "en", DEFAULT_PREFS, true).title, "Tomorrow: Tue, Jan 5");
+  assert.match(dm("2027-01-05", "en").body, /^Mock exam, day 1 from 8:40\nStarts at 8:40\./);
+  assert.equal(dm("2027-01-05", "ja", parsePrefs("time=0")).body.split("\n")[0], "模試1日目");
+  const next = nextMessage(data, "2027-01-05", 0, sel, "ja", 5, DEFAULT_PREFS, specials);
+  assert.deepEqual([next.title, next.body], ["あと5分：模試1日目", "8:40〜"]);
+});
+
+test("specials: sessions", () => {
+  assert.deepEqual(wholeDay("2027-01-06", DEFAULT_PREFS, specials).map(hm), [["day", "8:50"], ["next", "10:20"]]);
+  assert.deepEqual(wholeDay("2027-01-06", parsePrefs("day=b30&next=5"), specials).map(hm), [["day", "8:30"], ["next", "8:55"], ["next", "10:25"]]);
+  assert.equal(dm("2027-01-06").body, "河合塾 Kパック模試\n9:00 理科\n10:30 数学", "note removed");
+  assert.equal(dm("2027-01-06", "en").body.split("\n")[1], "9:00 Science");
+  const a = nextMessage(data, "2027-01-06", 0, sel, "ja", 10, DEFAULT_PREFS, specials);
+  assert.deepEqual([a.title, a.body], ["あと10分：理科", "河合塾 Kパック模試 · 9:00〜10:00"]);
+  const b = nextMessage(data, "2027-01-06", 1, sel, "en", 10, DEFAULT_PREFS, specials);
+  assert.deepEqual([b.title, b.body], ["In 10 min: 数学", "Kawaijuku K-pack mock exam · from 10:30"], "ja where en is missing");
+});
+
+test("specials: muted dates, and changes held until a set time", () => {
+  assert.ok(wholeDay("2026-12-07", parsePrefs("day=b30&next=5")).length > 0);
+  assert.deepEqual(wholeDay("2026-12-07", parsePrefs("day=b30&next=5"), specials), []);
+  // No evening list about a muted date (12/6 given lessons, so that it would have one).
+  const sunday = clone(data);
+  sunday.days["2026-12-06"] = clone(data.days["2026-11-30"]);
+  const eve = (sp) => dueReminders(sunday, "2026-12-06", 0, 1439, parsePrefs("eve=2000&day=0&next=0"), sp);
+  assert.equal(eve(undefined).length, 1);
+  assert.equal(eve(specials).length, 0);
+  // Common Test: nothing on 1/15's evening, 1/16 or 1/17 until 1/17's evening list for 1/18.
+  assert.deepEqual(["2027-01-15", "2027-01-16", "2027-01-17"].map((d) => wholeDay(d, morning, specials).map(hm)), [
+    [["day", "8:30"], ["next", "10:40"]],
+    [],
+    [["eve", "20:00"]],
+  ]);
+  assert.equal(holdChanges(specials, "2027-01-16", 12 * 60), true);
+  assert.equal(holdChanges(specials, "2027-01-17", 18 * 60 + 59), true);
+  assert.equal(holdChanges(specials, "2027-01-17", 19 * 60), false);
+  assert.equal(holdChanges(specials, "2027-01-18", 0), false);
+});
+
+test("specials: texts added to a school day's list", () => {
+  const m = dm("2026-12-08");
+  assert.equal(m.title, dayMessage(data, "2026-12-08", sel, "ja").title, "the title stays");
+  assert.equal(m.body.split("\n")[0], "前に添える");
+  assert.equal(m.body.split("\n")[1], dayMessage(data, "2026-12-08", sel, "ja").body.split("\n")[0]);
+  assert.equal(dm("2026-12-08", "en").body.split("\n").at(-1), "Added after");
+  assert.deepEqual(wholeDay("2026-12-08", DEFAULT_PREFS, specials), wholeDay("2026-12-08", DEFAULT_PREFS));
+});
+
+test("specials: once texts", () => {
+  assert.deepEqual(pendingOnce(specials, "2026-12-31").map((o) => o.id), []);
+  assert.deepEqual(pendingOnce(specials, "2027-01-04").map((o) => o.id), ["hello"]);
+  assert.deepEqual(pendingOnce(specials, "2027-01-04", "hello").map((o) => o.id), []);
+  assert.deepEqual(pendingOnce(specials, "2027-01-09").map((o) => o.id), [], "until");
+  assert.deepEqual(pendingOnce(specials, "2027-01-17", "hello").map((o) => o.id), ["bye"]);
+  assert.deepEqual(pendingOnce(specials, "2027-01-17", "").map((o) => o.id), ["bye"]);
+  // Turned on in the new year (by Japanese time): no greeting. A once text with newcomers: still.
+  const lateDec31 = Date.parse("2026-12-31T23:59:00+09:00");
+  const newYear = Date.parse("2027-01-01T00:00:00+09:00");
+  assert.deepEqual(pendingOnce(specials, "2027-01-04", "", lateDec31).map((o) => o.id), ["hello"]);
+  assert.deepEqual(pendingOnce(specials, "2027-01-04", "", newYear).map((o) => o.id), []);
+  const open = { ...specials, once: [{ ...specials.once[0], newcomers: true }] };
+  assert.deepEqual(checkSpecials(open), []);
+  assert.deepEqual(pendingOnce(open, "2027-01-04", "", newYear).map((o) => o.id), ["hello"]);
+  assert.equal(onceTarget(["change", "next", "day"]), 2);
+  assert.equal(onceTarget(["change", "next"]), 1);
+  assert.equal(onceTarget([]), -1);
+  const msg = { title: "明日の予定 1/5（火）", body: "模試", tag: "tt-eve" };
+  assert.deepEqual(applyOnce(msg, pendingOnce(specials, "2027-01-04"), "ja"), { title: "あいさつ", body: "前文\n明日の予定 1/5（火）\n模試", tag: "tt-eve" });
+  assert.deepEqual(applyOnce(msg, pendingOnce(specials, "2027-01-04"), "en"), { title: "Hello", body: "明日の予定 1/5（火）\n模試", tag: "tt-eve" });
+  assert.equal(applyOnce(msg, pendingOnce(specials, "2027-01-18", "hello"), "en").body, "おつかれ\n模試", "ja where en is missing");
+});
+
+test("anyDue covers special days", () => {
+  const all = ["", "day=b15", "day=b30", "day=b60", "day=t0600", "day=t0630", "day=t0700", "day=t0730", "day=t0800", "next=5", "next=15", "next=20", "eve=1900", "eve=2000", "eve=2100", "eve=2200"];
+  for (const date of ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-15", "2027-01-17", "2027-01-18", "2026-12-07", "2026-12-08"]) {
+    for (let m = 0; m < 1440; m++) {
+      const someone = all.some((q) => dueReminders(data, date, m - 1, m, parsePrefs(q), specials).length);
+      assert.equal(anyDue(data, date, m - 1, m, specials), someone, `${date} ${m}`);
+    }
+  }
 });

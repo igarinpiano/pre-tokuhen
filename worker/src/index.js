@@ -5,10 +5,14 @@
 //   POST /unsubscribe  { endpoint }                          forget it
 //   POST /test         { endpoint }                          send a test notification
 // Cron (every minute): notices timetable changes, and sends the reminders before lessons.
-// Each device chooses which of these it gets and when (prefs, see timetable.js).
+// Each device chooses which of these it gets and when (prefs, see timetable.js). Particular
+// dates can be muted or get notices of their own, and a text can be added once to each device's
+// first notification of a period (state "specials", see timetable.js).
 
 import { Vapid, sendPush } from "./push.js";
-import { anyDue, changeMessage, dayMessage, dueReminders, formatPrefs, jst, nextMessage, parsePrefs, parseSel, strings } from "./timetable.js";
+import {
+  anyDue, applyOnce, changeMessage, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, strings,
+} from "./timetable.js";
 
 const MAX_SUBSCRIPTIONS = 3000;
 const PER_INVOCATION = 20; // pushes sent by one invocation; more are handed to fresh invocations
@@ -81,17 +85,20 @@ async function sha256(text) {
 
 /* ---------- Sending ---------- */
 
-// Each job: { endpoint, p256dh, auth, message, ttl, urgency, topic }.
+// Each job: { endpoint, p256dh, auth, message, ttl, urgency, topic, once? }. once: the ids of the
+// once texts in the message ("id,id"), noted for the device when the push service takes it.
 async function deliverHere(env, jobs) {
   const v = vapid(env);
   const gone = [];
   const failed = [];
+  const delivered = [];
   let i = 0;
   // Six at a time: the most connections one invocation may keep open.
   const worker = async () => {
     while (i < jobs.length) {
       const job = jobs[i++];
       const status = await sendPush(v, job, job.message, job);
+      if (status >= 200 && status < 300 && job.once) delivered.push(job);
       if (status === 404 || status === 410) gone.push(job.endpoint);
       else if (status >= 400 && status < 500 && status !== 429) failed.push(job.endpoint);
       if (status && (status < 200 || status >= 300)) console.warn("push status", status, new URL(job.endpoint).host);
@@ -99,6 +106,9 @@ async function deliverHere(env, jobs) {
   };
   await Promise.all(Array.from({ length: Math.min(6, jobs.length) }, worker));
   const stmts = [
+    ...delivered.map((j) =>
+      env.DB.prepare("UPDATE subscriptions SET once = CASE WHEN once = '' THEN ?2 ELSE once || ',' || ?2 END WHERE endpoint = ?1").bind(j.endpoint, j.once),
+    ),
     ...gone.map((e) => env.DB.prepare("DELETE FROM subscriptions WHERE endpoint = ?").bind(e)),
     ...failed.map((e) => env.DB.prepare("UPDATE subscriptions SET failures = failures + 1 WHERE endpoint = ?").bind(e)),
   ];
@@ -223,6 +233,7 @@ export async function tick(env, nowMs) {
   const nowMinute = Math.floor(nowMs / 60000);
   const { date: today, minute } = jst(nowMs);
   const state = await getState(env);
+  const specials = parseSpecials(state.specials);
 
   const res = await fetch(`${env.DATA_URL}?t=${nowMs}`, { headers: { "Cache-Control": "no-cache" } });
   if (!res.ok) throw new Error(`timetable: HTTP ${res.status}`);
@@ -235,12 +246,13 @@ export async function tick(env, nowMs) {
   let changes = null; // [oldData, newData] to compare
 
   // Timetable changes: the new version must look the same on two runs in a row (so a cache
-  // that briefly serves an older copy can't cause notices), and at night it waits until 6:00.
+  // that briefly serves an older copy can't cause notices), and at night it waits until 6:00
+  // (on a muted date until the next day, or until that date's `changes` time).
   if (!state.notified_hash) {
     writes.push(setState(env, "notified_hash", hash), setState(env, "notified_data", text));
   } else if (hash !== state.notified_hash) {
     const runs = state.pending_hash === hash ? Number(state.pending_runs || 0) + 1 : 1;
-    const quiet = minute >= QUIET.from || minute < QUIET.to;
+    const quiet = minute >= QUIET.from || minute < QUIET.to || holdChanges(specials, today, minute);
     if (runs >= 2 && !quiet) {
       changes = [JSON.parse(state.notified_data), data];
       writes.push(
@@ -261,13 +273,13 @@ export async function tick(env, nowMs) {
   const last = Number(state.last_tick || 0);
   const behind = last ? Math.min(nowMinute - last, CATCH_UP) : 1;
   const from = minute - behind;
-  const maybeDue = behind > 0 && anyDue(data, today, from, minute);
+  const maybeDue = behind > 0 && anyDue(data, today, from, minute, specials);
 
   // Save progress before sending, so a run that fails halfway never sends twice.
   await env.DB.batch(writes);
   if (!maybeDue && !changes) return { due: 0, changes: false, jobs: 0 };
 
-  const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth, sel, lang, prefs FROM subscriptions").all();
+  const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth, sel, lang, prefs, once, created FROM subscriptions").all();
   const jobs = [];
   let dueCount = 0;
   for (const g of groups(subs)) {
@@ -276,26 +288,37 @@ export async function tick(env, nowMs) {
       const m = changeMessage(changes[0], changes[1], today, minute, g.sel, g.lang);
       if (m) messages.push([m, { ttl: 12 * 3600, urgency: "normal", topic: "change" }]);
     }
-    const due = maybeDue ? dueReminders(data, today, from, minute, g.prefs) : [];
+    const due = maybeDue ? dueReminders(data, today, from, minute, g.prefs, specials) : [];
     dueCount += due.length;
     for (const r of due) {
       const left = r.start === null ? null : r.start - minute;
       let m, ttl;
       if (r.kind === "eve") {
-        m = dayMessage(data, r.date, g.sel, g.lang, g.prefs, true);
+        m = dayMessage(data, r.date, g.sel, g.lang, g.prefs, true, specials);
         ttl = 10 * 3600; // still of use the next morning
       } else if (r.kind === "day") {
-        m = dayMessage(data, today, g.sel, g.lang, g.prefs);
+        m = dayMessage(data, today, g.sel, g.lang, g.prefs, false, specials);
         // Until the first lesson starts (a list at a fixed time may come later than that).
         ttl = left > 0 ? left * 60 : 3 * 3600;
       } else {
-        m = nextMessage(data, today, r.slot, g.sel, g.lang, left, g.prefs);
+        m = nextMessage(data, today, r.slot, g.sel, g.lang, left, g.prefs, specials);
         ttl = left * 60; // worth nothing once the lesson has started
       }
       if (m) messages.push([m, { ttl, urgency: "high", topic: r.kind }]);
     }
-    for (const [message, opts] of messages) {
-      for (const s of g.subs) jobs.push({ endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth, message: { ...message, url: "./" }, ...opts });
+    if (!messages.length) continue;
+    const target = onceTarget(messages.map(([, opts]) => opts.topic));
+    for (const s of g.subs) {
+      // A device's first notification of a period also carries that period's once texts.
+      const once = pendingOnce(specials, today, s.once, s.created);
+      messages.forEach(([message, opts], i) => {
+        const job = { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth, message: { ...message, url: "./" }, ...opts };
+        if (once.length && i === target) {
+          job.message = applyOnce(job.message, once, g.lang);
+          job.once = once.map((o) => o.id).join(",");
+        }
+        jobs.push(job);
+      });
     }
   }
   await deliver(env, jobs);

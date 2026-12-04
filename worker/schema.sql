@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   prefs TEXT NOT NULL DEFAULT '', -- what to send and when, e.g. "day=t0700&next=5" ("" = the defaults; see src/timetable.js)
   created INTEGER NOT NULL,       -- ms since 1970
   updated INTEGER NOT NULL,
-  failures INTEGER NOT NULL DEFAULT 0
+  failures INTEGER NOT NULL DEFAULT 0,
+  once TEXT NOT NULL DEFAULT ''   -- the once texts this device has had, e.g. "ny2027" (see src/timetable.js)
 );
 
 -- What the cron job remembers between runs (last run, the timetable last notified about).
