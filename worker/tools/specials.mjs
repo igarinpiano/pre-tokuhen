@@ -40,7 +40,7 @@ if (cmd === "sql") {
 }
 
 // Preview: plays the cron once a minute over the dates, for one device (one student and one set
-// of settings). Timetable changes aren't played: they depend on the data.
+// of settings) turned on before them. Timetable changes aren't played: they depend on the data.
 const data = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
 const sp = parseSpecials(JSON.stringify(specials));
 const dates = [...Object.keys(sp.days), ...sp.once.map((o) => o.from)].sort();

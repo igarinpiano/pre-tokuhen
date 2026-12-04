@@ -257,6 +257,14 @@ test("specials: once texts", () => {
   assert.deepEqual(pendingOnce(specials, "2027-01-09").map((o) => o.id), [], "until");
   assert.deepEqual(pendingOnce(specials, "2027-01-17", "hello").map((o) => o.id), ["bye"]);
   assert.deepEqual(pendingOnce(specials, "2027-01-17", "").map((o) => o.id), ["bye"]);
+  // Turned on in the new year (by Japanese time): no greeting. A once text with newcomers: still.
+  const lateDec31 = Date.parse("2026-12-31T23:59:00+09:00");
+  const newYear = Date.parse("2027-01-01T00:00:00+09:00");
+  assert.deepEqual(pendingOnce(specials, "2027-01-04", "", lateDec31).map((o) => o.id), ["hello"]);
+  assert.deepEqual(pendingOnce(specials, "2027-01-04", "", newYear).map((o) => o.id), []);
+  const open = { ...specials, once: [{ ...specials.once[0], newcomers: true }] };
+  assert.deepEqual(checkSpecials(open), []);
+  assert.deepEqual(pendingOnce(open, "2027-01-04", "", newYear).map((o) => o.id), ["hello"]);
   assert.equal(onceTarget(["change", "next", "day"]), 2);
   assert.equal(onceTarget(["change", "next"]), 1);
   assert.equal(onceTarget([]), -1);

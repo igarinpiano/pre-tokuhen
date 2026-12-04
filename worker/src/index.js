@@ -279,7 +279,7 @@ export async function tick(env, nowMs) {
   await env.DB.batch(writes);
   if (!maybeDue && !changes) return { due: 0, changes: false, jobs: 0 };
 
-  const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth, sel, lang, prefs, once FROM subscriptions").all();
+  const { results: subs } = await env.DB.prepare("SELECT endpoint, p256dh, auth, sel, lang, prefs, once, created FROM subscriptions").all();
   const jobs = [];
   let dueCount = 0;
   for (const g of groups(subs)) {
@@ -310,7 +310,7 @@ export async function tick(env, nowMs) {
     const target = onceTarget(messages.map(([, opts]) => opts.topic));
     for (const s of g.subs) {
       // A device's first notification of a period also carries that period's once texts.
-      const once = pendingOnce(specials, today, s.once);
+      const once = pendingOnce(specials, today, s.once, s.created);
       messages.forEach(([message, opts], i) => {
         const job = { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth, message: { ...message, url: "./" }, ...opts };
         if (once.length && i === target) {

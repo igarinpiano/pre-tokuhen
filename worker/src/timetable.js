@@ -221,8 +221,9 @@ export function formatPrefs(prefs) {
 //   day / eve: texts for the day's list and the evening list the day before. On a day without
 //     lessons, giving either also turns its notices on (with neither start nor sessions there
 //     are no reminders, and the morning list comes at 7:30).
-// once: [{ id, from, until?, ja, en }]: added to each device's first notification on or after
-//   `from` (and until `until`), whichever that is for its settings, once per device.
+// once: [{ id, from, until?, newcomers?, ja, en }]: added to each device's first notification
+//   on or after `from` (and until `until`), whichever that is for its settings, once per device.
+//   Only devices turned on before `from` get it, unless newcomers is true.
 //
 // A text can set title, body (in place of the usual one), before / after (lines added above
 // and below it) and, for a day without lessons, note (in place of the event's note; "" for
@@ -302,7 +303,8 @@ export function checkSpecials(specials) {
     once.forEach((o, i) => {
       const where = `once[${i}]`;
       if (!isObj(o)) return errs.push(`${where}: must be an object`);
-      for (const k of Object.keys(o)) if (!["id", "from", "until", "ja", "en"].includes(k)) errs.push(`${where}: unknown key ${k}`);
+      for (const k of Object.keys(o)) if (!["id", "from", "until", "newcomers", "ja", "en"].includes(k)) errs.push(`${where}: unknown key ${k}`);
+      if ("newcomers" in o && typeof o.newcomers !== "boolean") errs.push(`${where}.newcomers: must be true or false`);
       if (typeof o.id !== "string" || !/^[a-z0-9-]{1,30}$/.test(o.id)) errs.push(`${where}.id: must be lowercase letters, digits and -`);
       else if (ids.has(o.id)) errs.push(`${where}.id: ${o.id} is used twice`);
       ids.add(o.id);
@@ -364,10 +366,17 @@ export function holdChanges(specials, date, minute) {
   return Boolean(sp.mute);
 }
 
-// The once texts that a device which already got `received` ("id,id") still has to get today.
-export function pendingOnce(specials, date, received = "") {
+// Midnight in Japan at the start of `date`, in ms since 1970.
+const jstMidnight = (date) => Date.parse(`${date}T00:00:00+09:00`);
+
+// The once texts that a device still has to get today: those it hasn't had (`received`,
+// "id,id") and, unless they say newcomers, only if it was turned on (`created`, ms) before
+// their `from` date, so a device turned on in the new year gets no New Year's greeting.
+export function pendingOnce(specials, date, received = "", created = 0) {
   const got = new Set(String(received || "").split(",").filter(Boolean));
-  return ((specials && specials.once) || []).filter((o) => o.from <= date && (!o.until || date <= o.until) && !got.has(o.id));
+  return ((specials && specials.once) || []).filter(
+    (o) => o.from <= date && (!o.until || date <= o.until) && !got.has(o.id) && (o.newcomers || Number(created) < jstMidnight(o.from)),
+  );
 }
 
 // Which of a device's notifications in one run takes the once texts: a list before a reminder,
