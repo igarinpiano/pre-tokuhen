@@ -140,15 +140,13 @@ export function lesson(data, date, slot, sel, lang) {
   };
 }
 
-// The day for one student: an all-day event (its name, and its note if any), the lessons, or
-// null when the date has no entry.
+// The day for one student: an all-day event, the lessons, or null when the date has no entry.
 export function dayPlan(data, date, sel, lang) {
   const d = data.days[date];
   if (!d) return null;
   if (d.event) {
     const e = (data.events || {})[d.event];
-    const note = e && e.note ? e.note[lang] || e.note.ja : null;
-    return { event: e ? e[lang] || e.ja : d.event, note };
+    return { event: e ? e[lang] || e.ja : d.event };
   }
   const type = d.type && data.dayTypes && data.dayTypes[d.type] ? data.dayTypes[d.type][lang] : null;
   return { type, lessons: (d.slots || []).map((s) => lesson(data, date, s, sel, lang)).filter(Boolean) };
@@ -208,75 +206,192 @@ export function formatPrefs(prefs) {
 
 /* ---------- Special days ---------- */
 
-// Notices for particular dates, the same for everyone. They are kept in the database (state
-// "specials"), not in the public repository, so their texts stay unseen until they arrive.
-// worker/README.md has the format; tools/specials.mjs checks, previews and uploads them.
-//   { "2027-01-05": { "start": "08:40", "day": { "ja": { "title": "…", "body": "…" }, "en": {…} } },
-//     "2027-01-16": { "mute": true },
-//     "2027-01-18": { "day": { "ja": { "before": "…" } }, "eve": true } }
-// mute: nothing about that date (no lists, no reminders, no evening list the day before), and
-//   timetable changes found on it wait. day / eve: the day's list and the evening list the day
-//   before (each sent only to those who have it on, at their time) get these texts; on a day
-//   without lessons they are sent only when given here. start: when that day begins ("HH:MM"),
-//   for lists sent some minutes before it.
-// A text can set title, body (in place of the usual one), and before / after (lines added
-// above and below it); what a text leaves out stays as usual. `true` keeps the usual texts.
+// Notices for particular dates and one-time texts, the same for everyone. They are kept in the
+// database (state "specials"), not in the public repository, so their texts stay unseen until
+// they arrive. worker/README.md has the format; tools/specials.mjs checks, previews and uploads.
+//
+// days: { "YYYY-MM-DD": { … } }
+//   mute: nothing about that date (no lists, no reminders, no evening list the day before);
+//     timetable changes found on it wait (until `changes`, or the next day).
+//   changes: "HH:MM": on that date, timetable changes wait until then.
+//   start, sessions, name: a day without lessons (an event) gets the usual notices like a
+//     school day: the list the evening before and in the morning, and a reminder before each
+//     session ([{ start, end?, ja, en? }], or a single one at `start`). name: { ja, en } in
+//     place of the event's name.
+//   day / eve: texts for the day's list and the evening list the day before. On a day without
+//     lessons, giving either also turns its notices on (with neither start nor sessions there
+//     are no reminders, and the morning list comes at 7:30).
+// once: [{ id, from, until?, ja, en }]: added to each device's first notification on or after
+//   `from` (and until `until`), whichever that is for its settings, once per device.
+//
+// A text can set title, body (in place of the usual one), before / after (lines added above
+// and below it) and, for a day without lessons, note (in place of the event's note; "" for
+// none); what it leaves out stays as usual, and `true` keeps the usual texts. A once text's
+// title takes the notification's place, and the usual title moves to the first line.
 // A device in English gets the ja texts when there are no en ones.
 
-const TEXT_KEYS = ["title", "body", "before", "after"];
+const DAY_TEXT = ["title", "body", "before", "after", "note"];
+const ONCE_TEXT = ["title", "before", "after"];
+const isDate = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
+const isTime = (v) => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+const isObj = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+function checkTexts(errs, where, n, keys) {
+  if (!isObj(n)) return errs.push(`${where}: must be ${keys === DAY_TEXT ? "true or " : ""}{ ja, en }`);
+  for (const [lang, text] of Object.entries(n)) {
+    if (lang !== "ja" && lang !== "en") {
+      errs.push(`${where}: unknown key ${lang}`);
+      continue;
+    }
+    if (!isObj(text)) {
+      errs.push(`${where}.${lang}: must be an object`);
+      continue;
+    }
+    for (const [k, v] of Object.entries(text)) {
+      if (!keys.includes(k)) errs.push(`${where}.${lang}: unknown key ${k}`);
+      else if (typeof v !== "string") errs.push(`${where}.${lang}.${k}: must be text`);
+    }
+  }
+}
 
 // Checks specials and returns the problems (an empty list when there are none).
 export function checkSpecials(specials) {
   const errs = [];
-  if (!specials || typeof specials !== "object" || Array.isArray(specials)) return ["not an object"];
-  for (const [date, sp] of Object.entries(specials)) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || addDays(date, 0) !== date) errs.push(`${date}: not a date`);
-    if (!sp || typeof sp !== "object" || Array.isArray(sp)) {
-      errs.push(`${date}: not an object`);
-      continue;
-    }
-    for (const k of Object.keys(sp)) if (!["mute", "start", "day", "eve"].includes(k)) errs.push(`${date}: unknown key ${k}`);
-    if ("mute" in sp && typeof sp.mute !== "boolean") errs.push(`${date}: mute must be true or false`);
-    if ("start" in sp && !(typeof sp.start === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(sp.start))) errs.push(`${date}: start must be "HH:MM"`);
-    for (const kind of ["day", "eve"]) {
-      const n = sp[kind];
-      if (n === undefined || n === true) continue;
-      if (!n || typeof n !== "object" || Array.isArray(n)) {
-        errs.push(`${date}.${kind}: must be true or { ja, en }`);
+  if (!isObj(specials)) return ["not an object"];
+  for (const k of Object.keys(specials)) if (k !== "days" && k !== "once") errs.push(`unknown key ${k}`);
+  const days = specials.days ?? {};
+  if (!isObj(days)) errs.push("days: must be an object");
+  else {
+    for (const [date, sp] of Object.entries(days)) {
+      if (!isDate(date)) errs.push(`${date}: not a date`);
+      if (!isObj(sp)) {
+        errs.push(`${date}: must be an object`);
         continue;
       }
-      for (const [lang, text] of Object.entries(n)) {
-        if (lang !== "ja" && lang !== "en") errs.push(`${date}.${kind}: unknown language ${lang}`);
-        if (!text || typeof text !== "object") {
-          errs.push(`${date}.${kind}.${lang}: must be an object`);
-          continue;
-        }
-        for (const [k, v] of Object.entries(text)) {
-          if (!TEXT_KEYS.includes(k)) errs.push(`${date}.${kind}.${lang}: unknown key ${k}`);
-          else if (typeof v !== "string") errs.push(`${date}.${kind}.${lang}.${k}: must be text`);
+      for (const k of Object.keys(sp)) {
+        if (!["mute", "changes", "start", "sessions", "name", "day", "eve"].includes(k)) errs.push(`${date}: unknown key ${k}`);
+      }
+      if ("mute" in sp && typeof sp.mute !== "boolean") errs.push(`${date}.mute: must be true or false`);
+      for (const k of ["changes", "start"]) if (k in sp && !isTime(sp[k])) errs.push(`${date}.${k}: must be "HH:MM"`);
+      if ("name" in sp) {
+        if (!isObj(sp.name) || !Object.entries(sp.name).every(([l, v]) => (l === "ja" || l === "en") && typeof v === "string")) {
+          errs.push(`${date}.name: must be { ja, en }`);
         }
       }
+      if ("sessions" in sp) {
+        if (!Array.isArray(sp.sessions) || !sp.sessions.length) errs.push(`${date}.sessions: must be a list`);
+        else {
+          sp.sessions.forEach((x, i) => {
+            const where = `${date}.sessions[${i}]`;
+            if (!isObj(x)) return errs.push(`${where}: must be an object`);
+            for (const k of Object.keys(x)) if (!["start", "end", "ja", "en"].includes(k)) errs.push(`${where}: unknown key ${k}`);
+            if (!isTime(x.start)) errs.push(`${where}.start: must be "HH:MM"`);
+            if ("end" in x && !isTime(x.end)) errs.push(`${where}.end: must be "HH:MM"`);
+            if (typeof x.ja !== "string" || !x.ja) errs.push(`${where}.ja: must be text`);
+            if ("en" in x && typeof x.en !== "string") errs.push(`${where}.en: must be text`);
+          });
+        }
+      }
+      for (const kind of ["day", "eve"]) if (kind in sp && sp[kind] !== true) checkTexts(errs, `${date}.${kind}`, sp[kind], DAY_TEXT);
     }
+  }
+  const once = specials.once ?? [];
+  if (!Array.isArray(once)) errs.push("once: must be a list");
+  else {
+    const ids = new Set();
+    once.forEach((o, i) => {
+      const where = `once[${i}]`;
+      if (!isObj(o)) return errs.push(`${where}: must be an object`);
+      for (const k of Object.keys(o)) if (!["id", "from", "until", "ja", "en"].includes(k)) errs.push(`${where}: unknown key ${k}`);
+      if (typeof o.id !== "string" || !/^[a-z0-9-]{1,30}$/.test(o.id)) errs.push(`${where}.id: must be lowercase letters, digits and -`);
+      else if (ids.has(o.id)) errs.push(`${where}.id: ${o.id} is used twice`);
+      ids.add(o.id);
+      if (!isDate(o.from)) errs.push(`${where}.from: must be a date`);
+      if ("until" in o && !isDate(o.until)) errs.push(`${where}.until: must be a date`);
+      const texts = Object.fromEntries(Object.entries(o).filter(([k]) => k === "ja" || k === "en"));
+      if (!texts.ja) errs.push(`${where}.ja: missing`);
+      checkTexts(errs, where, texts, ONCE_TEXT);
+    });
   }
   return errs;
 }
 
-// The stored JSON → specials. Anything wrong makes it {} (with a log line), so a mistake there
-// can never stop the usual notifications.
+const NO_SPECIALS = Object.freeze({ days: {}, once: [] });
+
+// The stored JSON → specials. Anything wrong makes it empty (with a log line), so a mistake
+// there can never stop the usual notifications.
 export function parseSpecials(text) {
-  if (!text) return {};
+  if (!text) return NO_SPECIALS;
   try {
     const sp = JSON.parse(text);
     const errs = checkSpecials(sp);
-    if (!errs.length) return sp;
+    if (!errs.length) return { days: sp.days || {}, once: sp.once || [] };
     console.error("specials ignored:", errs.join("; "));
   } catch (err) {
     console.error("specials ignored:", err.message);
   }
-  return {};
+  return NO_SPECIALS;
 }
 
-const specialOf = (specials, date) => (specials && specials[date]) || {};
+const specialOf = (specials, date) => (specials && specials.days && specials.days[date]) || {};
+const hasLessons = (d) => Boolean(d && !d.event && d.slots && d.slots.length);
+const pick = (texts, lang) => (isObj(texts) ? texts[lang] || texts.ja || {} : {});
+
+// Whether a day without lessons gets notices.
+const planned = (sp) => Boolean(sp.start || sp.sessions || sp.day || sp.eve);
+
+// A day without lessons that gets notices: its name, note and sessions ({ name, start, end }),
+// or null.
+export function eventPlan(data, date, lang, specials) {
+  const d = data.days[date];
+  const sp = specialOf(specials, date);
+  if (hasLessons(d) || sp.mute || !planned(sp)) return null;
+  const e = d && d.event ? (data.events || {})[d.event] : null;
+  const name = (sp.name && (sp.name[lang] || sp.name.ja)) || (e ? e[lang] || e.ja : d && d.event) || null;
+  const note = e && e.note ? e.note[lang] || e.note.ja : null;
+  const sessions = sp.sessions
+    ? sp.sessions.map((x) => ({ name: x[lang] || x.ja, start: x.start, end: x.end || null }))
+    : sp.start
+      ? [{ name: null, start: sp.start, end: null }]
+      : [];
+  return { name, note, sessions };
+}
+
+// Whether timetable changes found now wait: on a muted date, or before that date's `changes`.
+export function holdChanges(specials, date, minute) {
+  const sp = specialOf(specials, date);
+  if (sp.changes) return minute < toMinutes(sp.changes);
+  return Boolean(sp.mute);
+}
+
+// The once texts that a device which already got `received` ("id,id") still has to get today.
+export function pendingOnce(specials, date, received = "") {
+  const got = new Set(String(received || "").split(",").filter(Boolean));
+  return ((specials && specials.once) || []).filter((o) => o.from <= date && (!o.until || date <= o.until) && !got.has(o.id));
+}
+
+// Which of a device's notifications in one run takes the once texts: a list before a reminder,
+// a reminder before a change notice. `kinds`: "eve" | "day" | "next" | "change" for each.
+export function onceTarget(kinds) {
+  for (const k of ["eve", "day", "next", "change"]) {
+    const i = kinds.indexOf(k);
+    if (i >= 0) return i;
+  }
+  return kinds.length ? 0 : -1;
+}
+
+export function applyOnce(message, items, lang) {
+  let { title, body } = message;
+  for (const o of items) {
+    const t = pick(o, lang);
+    if (t.title) {
+      body = [title, body].filter(Boolean).join("\n");
+      title = t.title;
+    }
+    body = [t.before, body, t.after].filter(Boolean).join("\n");
+  }
+  return { ...message, title, body };
+}
 
 /* ---------- When to send ---------- */
 
@@ -285,32 +400,33 @@ export const NO_TIMES_SUMMARY = 7 * 60 + 30; // the day's list at 7:30 when no t
 // Reminders due in the minutes (from, to] of `date` for one set of prefs. Each:
 // { slot, kind: "day" | "next" | "eve", start, date? }. "eve" is the next day's list (`date`).
 // When the day's list and the reminders come equally early, the list stands in for the
-// reminder of the first lesson, so it doesn't come twice. `specials` can mute a date or add a
-// list on a day without lessons (see above).
-export function dueReminders(data, date, from, to, prefs = DEFAULT_PREFS, specials = {}) {
+// reminder of the first lesson, so it doesn't come twice. `specials` can mute a date or give a
+// day without lessons notices of its own (see above); `slot` is then the session.
+export function dueReminders(data, date, from, to, prefs = DEFAULT_PREFS, specials = NO_SPECIALS) {
   // (from, to] can span several minutes after a late or skipped run.
   const hit = (at) => from < at && at <= to;
-  const hasLessons = (d) => Boolean(d && !d.event && d.slots && d.slots.length);
   const out = [];
   if (prefs.eve !== null && hit(prefs.eve)) {
     const tomorrow = addDays(date, 1);
     const ts = specialOf(specials, tomorrow);
-    if (!ts.mute && (hasLessons(data.days[tomorrow]) || ts.eve)) out.push({ slot: null, kind: "eve", start: null, date: tomorrow });
+    if (!ts.mute && (hasLessons(data.days[tomorrow]) || eventPlan(data, tomorrow, "ja", specials))) {
+      out.push({ slot: null, kind: "eve", start: null, date: tomorrow });
+    }
   }
-  const sp = specialOf(specials, date);
   const d = data.days[date];
-  if (sp.mute) return out;
+  if (specialOf(specials, date).mute) return out;
   let starts;
   if (hasLessons(d)) {
     starts = d.slots.map((s) => {
       const t = times(data, date, s.periods);
       return t ? toMinutes(t[0]) : null;
     });
-  } else if (sp.day) {
-    starts = []; // a day without lessons: only the list, when it has its own
-  } else return out;
+  } else {
+    const ev = eventPlan(data, date, "ja", specials);
+    if (!ev) return out;
+    starts = ev.sessions.map((x) => toMinutes(x.start));
+  }
   const known = starts.filter((m) => m !== null);
-  if (sp.start && !known.length) known.push(toMinutes(sp.start));
   const first = known.length ? Math.min(...known) : null;
   let covered = false; // the first lesson's reminder is in the day's list
   if (prefs.day && "at" in prefs.day) {
@@ -335,7 +451,7 @@ export function dueReminders(data, date, from, to, prefs = DEFAULT_PREFS, specia
 
 // Whether anyone, whatever they chose, could have a reminder in (from, to]: when nobody can,
 // the cron job doesn't read the subscriptions at all.
-export function anyDue(data, date, from, to, specials = {}) {
+export function anyDue(data, date, from, to, specials = NO_SPECIALS) {
   const none = { change: false, day: null, next: null, eve: null };
   const probes = [
     ...CHOICES.dayLead.map((lead) => ({ ...none, day: { lead } })),
@@ -356,30 +472,45 @@ function lessonLine(l, s, prefs) {
   return parts.join(" ") + (l.changed ? s.mark(s.changed) : "");
 }
 
-// The day's list. `tomorrow`: sent the evening before, titled so. With a special text for that
-// date (see above) it is changed accordingly; on a day without lessons there is a list only
-// when such a text is given ("Today's plan": the event and its note, unless replaced).
-export function dayMessage(data, date, sel, lang, prefs = DEFAULT_PREFS, tomorrow = false, specials = {}) {
+// The day's list. `tomorrow`: sent the evening before, titled so. Special texts for that date
+// (see above) change it; a day without lessons that gets notices has "Today's plan": its name,
+// sessions and note.
+export function dayMessage(data, date, sel, lang, prefs = DEFAULT_PREFS, tomorrow = false, specials = NO_SPECIALS) {
   const s = strings(lang);
+  const text = pick(specialOf(specials, date)[tomorrow ? "eve" : "day"], lang);
   const plan = dayPlan(data, date, sel, lang);
-  const special = specialOf(specials, date)[tomorrow ? "eve" : "day"];
-  const text = special && typeof special === "object" ? special[lang] || special.ja || {} : {};
-  let title, body;
+  let title, lines;
   if (plan && !plan.event && plan.lessons.length) {
     title = (tomorrow ? s.eveTitle : s.dayTitle)(s.date(date), plan.type);
-    body = plan.lessons.map((l) => lessonLine(l, s, prefs)).join("\n");
-  } else if (special) {
+    lines = plan.lessons.map((l) => lessonLine(l, s, prefs));
+  } else {
+    const ev = eventPlan(data, date, lang, specials);
+    if (!ev) return null;
     title = (tomorrow ? s.evePlanTitle : s.dayPlanTitle)(s.date(date));
-    body = plan && plan.event ? [plan.event, plan.note].filter(Boolean).join("\n") : "";
-  } else return null;
+    const single = ev.sessions.length === 1 && !ev.sessions[0].name ? ev.sessions[0] : null;
+    lines = [
+      [ev.name, single && prefs.time ? s.from(single.start) : null].filter(Boolean).join(" "),
+      ...(single ? [] : ev.sessions.map((x) => [prefs.time ? clock(x.start) : null, x.name].filter(Boolean).join(" "))),
+      "note" in text ? text.note : ev.note,
+    ];
+  }
   if (text.title) title = text.title;
-  if (typeof text.body === "string") body = text.body;
-  body = [text.before, body, text.after].filter(Boolean).join("\n");
+  if (typeof text.body === "string") lines = [text.body];
+  const body = [text.before, ...lines, text.after].filter(Boolean).join("\n");
   return { title, body, tag: tomorrow ? "tt-eve" : "tt-day" };
 }
 
-export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft, prefs = DEFAULT_PREFS) {
+export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft, prefs = DEFAULT_PREFS, specials = NO_SPECIALS) {
   const s = strings(lang);
+  if (!hasLessons(data.days[date])) {
+    const ev = eventPlan(data, date, lang, specials);
+    const x = ev && ev.sessions[slotIndex];
+    if (!x) return null;
+    const parts = [];
+    if (x.name && ev.name) parts.push(ev.name);
+    if (prefs.time) parts.push(x.end ? s.span(x.start, x.end) : s.from(x.start));
+    return { title: s.nextTitle(minutesLeft, x.name || ev.name), body: parts.join(s.sep), tag: "tt-next" };
+  }
   const l = lesson(data, date, data.days[date].slots[slotIndex], sel, lang);
   if (!l) return null;
   const parts = [s.period(l.periods)];
