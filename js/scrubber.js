@@ -2,6 +2,7 @@
 // rise along a bell curve; the range on screen and today are colored.
 import { lang, t } from "./i18n.js";
 import { daysBetween, formatMedium, formatMonth, parseISO, todayISO } from "./format.js";
+import { createSliding, load as loadSliding } from "./slide.js";
 
 export function createScrubber(root, { model, days, onPick }) {
   const n = days.length;
@@ -26,7 +27,7 @@ export function createScrubber(root, { model, days, onPick }) {
   };
 
   root.innerHTML = `
-    <div class="scrub-bubble" aria-hidden="true" hidden></div>
+    <div class="scrub-bubble" aria-hidden="true" hidden><span class="scrub-bubble-text"></span></div>
     ${days.includes(today) ? `<span class="scrub-today" aria-hidden="true">${t.today}</span>` : ""}
     <div class="scrub-track">
       <div class="scrub-range"></div>
@@ -58,6 +59,9 @@ export function createScrubber(root, { model, days, onPick }) {
   const track = root.querySelector(".scrub-track");
   const ticks = [...root.querySelectorAll(".tick")];
   const bubble = root.querySelector(".scrub-bubble");
+  // The date slides as the pointer moves: up towards later days, down towards earlier ones.
+  const bubbleText = createSliding(bubble.firstElementChild, { type: "string" });
+  let bubbleIndex = null;
   const todayLabel = root.querySelector(".scrub-today");
   const range = root.querySelector(".scrub-range");
   let selected = null;
@@ -86,7 +90,9 @@ export function createScrubber(root, { model, days, onPick }) {
     const i = Math.max(0, Math.min(n - 1, Math.round(pos)));
     ticks.forEach((tick, j) => tick.classList.toggle("is-hover", j === i));
     bubble.hidden = false;
-    bubble.textContent = describe(days[i]);
+    bubbleText.set(describe(days[i]), bubbleIndex === null || i === bubbleIndex ? null : i > bubbleIndex ? "up" : "down");
+    bubbleIndex = i;
+    loadSliding();
     const r = track.getBoundingClientRect();
     const rootR = root.getBoundingClientRect();
     const x = r.left - rootR.left + ((i + 0.5) / n) * r.width;
@@ -118,6 +124,8 @@ export function createScrubber(root, { model, days, onPick }) {
       tick.classList.remove("is-hover");
     });
     bubble.hidden = true;
+    bubbleText.reset(); // the next time it shows, it starts from where the pointer is
+    bubbleIndex = null;
   }
 
   function pickAt(clientX) {

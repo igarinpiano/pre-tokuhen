@@ -6,7 +6,8 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
 **Site:** https://igarinpiano.github.io/pre-tokuhen/
 
 - Three views: a timeline of your subjects (scroll sideways), a week and a day.
-- The strip of ticks above the views covers the whole term. Hover or drag to move through it.
+- The strip of ticks above the views covers the whole term. Hover or drag to move through it;
+  the date over it slides up towards later days and down towards earlier ones.
 - Japanese UI by default; English when the browser's language isn't Japanese.
   Dates follow the device's calendar setting (e.g. 令和8年) where the browser exposes it.
   Safari doesn't, so the date picker has a 西暦／和暦 (Gregorian / Japanese era) switch.
@@ -16,6 +17,9 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
 - On phones, a slim bar under the date strip shows the lesson now (left), the next lesson (right)
   and a countdown to the end of this lesson or the start of the next (middle). It is there on
   school days from midnight until the last lesson ends, when the day's bell times are known.
+  The countdown's digits slide as they change, and so do the lessons as one gives way to the next
+  ([numeric-text-animation](https://github.com/igarinpiano/numeric-text-animation), like SwiftUI's
+  numericText), except when the device is set to reduce motion.
 - Keyboard friendly: every control is a real button or select (so Vimium's link hints reach
   them), the timeline has previous/next week buttons, and the date strip moves by a day with the
   arrow keys once focused. Add `vimium=1` to the address to make the timeline scroll the page
@@ -249,6 +253,7 @@ camera app that shows the viewfinder and the shutter button before the other con
 | Newer timetable data | Network (`data/timetable.json`, never cached by the service worker) | After the first view; an **Update** banner if it changed |
 | `js/notify.js` (bell button) and `js/wallpaper.js` + `js/glass.js` | Cache or network | When the browser is idle after the first view (the wallpaper editor also on demand) |
 | `js/webmcp.js` (tools for AI agents) | Cache or network | Same, with `beta=1` only |
+| `js/slide.js`, `js/vendor/numeric-text-animation.js` (sliding text: the bar's countdown and lessons, the date over the strip) | Cache or network | When the browser is idle after the first view; until then, and when the device asks for less motion, the text just changes |
 | New versions of the app's files | Network, checked by `sw.js` | After the above, so one page never mixes two versions; used from the next load, with an **Update** banner |
 | Google Tag Manager | Network | After the page's `load` event, when the browser is idle |
 

@@ -2,9 +2,11 @@
 // countdown between them, to the end of this lesson or the start of the next. It is shown on
 // school days from midnight until the last lesson ends, and only when the day's bell times are
 // known. Lessons that run over two periods (e.g. 2–3) count as one lesson, as in the views.
+// The countdown's digits, and the lessons when they change, slide like SwiftUI's numericText
+// (js/slide.js).
 import { t } from "./i18n.js";
-import { esc } from "./views.js";
 import { todayISO } from "./format.js";
+import { createSliding, load as loadSliding, slideText } from "./slide.js";
 
 const toSec = (hhmm) => {
   const [h, m] = hhmm.split(":").map(Number);
@@ -46,14 +48,48 @@ function countdown(sec) {
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+// What one side shows. Without a class or division, the period is all there is to show. The
+// word ("Next") and the period ("P4–5") are spans of their own, so that fit() can drop them when
+// space is short.
 function side(lesson, tag, fallback) {
-  if (!lesson) return `<span class="ns-name ns-quiet">${esc(fallback)}</span>`;
-  // Without a class or division, the period is all there is to show. The word ("Next") and the
-  // period ("P4–5") are spans of their own, so that fit() can drop them when space is short.
-  const word = tag ? `<span class="ns-tag ns-word">${esc(tag)}</span>` : "";
-  const period = lesson.name ? `<span class="ns-tag ns-period">${esc(t.periodTag(lesson.period))}</span>` : "";
-  const name = lesson.name || t.period(lesson.period);
-  return `${word}${period}<span class="ns-name${lesson.group ? ` g-${lesson.group}` : ""}">${esc(name)}</span>`;
+  if (!lesson) return { word: "", period: "", name: fallback, cls: "ns-name ns-quiet" };
+  return {
+    word: tag,
+    period: lesson.name ? t.periodTag(lesson.period) : "",
+    name: lesson.name || t.period(lesson.period),
+    cls: `ns-name${lesson.group ? ` g-${lesson.group}` : ""}`,
+  };
+}
+
+// The word and the period take no room while empty (css/style.css).
+const sideHTML = () => `<span class="ns-tag ns-word"></span><span class="ns-tag ns-period"></span><span class="ns-name"></span>`;
+
+// Puts `s` on a side. With `slide`, the period and the name slide to their new text, the way
+// the clock moves: up, as one lesson gives way to the next. Characters that come grow from
+// nothing and those that go shrink away, so the rest of the bar moves over smoothly; so does the
+// gap after a period that comes or goes.
+function fillSide(el, s, slide) {
+  const [word, period, name] = el.children;
+  const had = period._slide ? period._slide.text !== "" : period.textContent !== "";
+  word.textContent = s.word;
+  name.className = s.cls;
+  for (const [span, text] of [
+    [period, s.period],
+    [name, s.name],
+  ]) {
+    if (slide) slideText(span, text, "up");
+    else if (span._slide || span.textContent !== text) slideText(span, text, null); // plain, at once
+  }
+  period._gap?.cancel();
+  period._gap = null;
+  if (slide && had !== Boolean(s.period) && period._slide) {
+    const gap = getComputedStyle(period).marginRight;
+    period._gap = period.animate([{ marginRight: had ? gap : "0px" }, { marginRight: had ? "0px" : gap }], {
+      duration: 400,
+      easing: "cubic-bezier(.4,0,.2,1)",
+      fill: "forwards", // until the next change (cancelled above)
+    });
+  }
 }
 
 // What the bar gives up, in order, when a side does not fit (large text or a narrow screen):
@@ -104,13 +140,22 @@ function cornerInset(radius, y) {
 export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
   let timer = 0;
   let shown = false;
-  let lastHTML = "";
+  let lastKey = "";
+  let lastTag = "";
+  let refit = 0;
 
   root.dataset.fit = "0";
-  root.innerHTML = `<div class="ns-side ns-now"></div><div class="ns-count"></div><div class="ns-side ns-next"></div>`;
+  root.innerHTML =
+    `<div class="ns-side ns-now">${sideHTML()}</div>` +
+    `<div class="ns-count"><span class="ns-tag"></span><span class="ns-time" aria-hidden="true"></span><span class="ns-time-text"></span></div>` +
+    `<div class="ns-side ns-next">${sideHTML()}</div>`;
   const nowEl = root.querySelector(".ns-now");
-  const countEl = root.querySelector(".ns-count");
+  const countTag = root.querySelector(".ns-count .ns-tag");
   const nextEl = root.querySelector(".ns-next");
+  // The countdown: sliding digits on screen, plain text for screen readers (not the digits
+  // mid-slide).
+  const clock = createSliding(root.querySelector(".ns-time"), { type: "time" }, countdown);
+  const clockText = root.querySelector(".ns-time-text");
 
   // Keeps the text clear of the rounded corners, with the same gap from the curve as the
   // bar's usual side gutter would leave from a square corner. Measured at the bar's lowest
@@ -149,6 +194,7 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
     if (on === shown) return;
     shown = on;
     root.hidden = !on;
+    if (!on) clock.reset(); // what it showed is out of date by the time it is back
     onToggle?.(on);
     fitCorners();
     fit();
@@ -173,18 +219,36 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
     else left = side(null, "", next.s - prev.e >= 30 * 60 ? t.statusLunch : t.statusBreak);
     const right = side(next, t.statusNext, t.statusAfter);
     const target = cur ? cur.e : next.s;
-    const time = countdown(target - sec);
     // The countdown changes every second, but its width only when its length does (12:34 to 9:59).
-    const html = left + "\u0000" + right + "\u0000" + time.length;
-    const changed = html !== lastHTML;
+    const left_ = JSON.stringify(left);
+    const right_ = JSON.stringify(right);
+    const key = left_ + "\u0000" + right_ + "\u0000" + countdown(target - sec).length;
+    const changed = key !== lastKey;
     if (changed) {
-      lastHTML = html;
-      nowEl.innerHTML = left;
-      nextEl.innerHTML = right;
+      // While the bar is on screen, a lesson that gives way to the next slides; when it first
+      // appears, it is simply there.
+      const slide = shown && lastKey !== "";
+      const [oldLeft, oldRight] = lastKey.split("\u0000");
+      lastKey = key;
+      if (left_ !== oldLeft) fillSide(nowEl, left, slide);
+      if (right_ !== oldRight) fillSide(nextEl, right, slide);
     }
-    countEl.innerHTML = `<span class="ns-tag">${esc(cur ? t.statusUntilEnd : t.statusUntilStart)}</span><span class="ns-time">${time}</span>`;
+    const tag = cur ? t.statusUntilEnd : t.statusUntilStart;
+    if (tag !== lastTag) {
+      slideText(countTag, tag, shown && lastTag ? "up" : null);
+      lastTag = tag;
+    }
     setShown(true);
-    if (changed) fit();
+    const remain = Math.max(0, Math.ceil(target - sec));
+    clock.set(remain);
+    clockText.textContent = countdown(remain);
+    if (changed) {
+      fit();
+      // Sliding text takes its new width as it goes, so the sides are measured again once it
+      // is in place.
+      clearTimeout(refit);
+      refit = setTimeout(fit, 1200);
+    }
   }
 
   // Ticks on the second, and not at all while the page is in the background.
@@ -197,6 +261,9 @@ export function createStatus(root, { getModel, getSel, enabled, onToggle }) {
   }
   document.addEventListener("visibilitychange", loop);
   loop();
+  // The sliding text is not needed for the first view: it loads once the browser is idle.
+  const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 500));
+  idle(loadSliding);
 
   return { update: loop };
 }
