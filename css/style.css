@@ -981,7 +981,9 @@ html:not(.drawn) .foot { visibility: hidden; }
     line-height: 1.35;
     white-space: nowrap;
   }
-  .ns-side { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* Clipped sideways for the ellipsis, but with room above and below (padding taken back by the
+     margin), so a name sliding to the next one isn't cut at the edges of the line (js/slide.js). */
+  .ns-side { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-block: 0.7em; margin-block: -0.7em; }
   .ns-next { text-align: right; }
   .ns-tag { margin-right: 5px; font-size: 11px; color: var(--muted); }
   .ns-tag:empty { display: none; }
