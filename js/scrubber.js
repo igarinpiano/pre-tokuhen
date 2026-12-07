@@ -28,6 +28,7 @@ export function createScrubber(root, { model, days, onPick }) {
 
   root.innerHTML = `
     <div class="scrub-bubble" aria-hidden="true" hidden><span class="scrub-bubble-text"></span></div>
+    <div class="scrub-bubble scrub-measure" aria-hidden="true"></div>
     ${days.includes(today) ? `<span class="scrub-today" aria-hidden="true">${t.today}</span>` : ""}
     <div class="scrub-track">
       <div class="scrub-range"></div>
@@ -59,6 +60,9 @@ export function createScrubber(root, { model, days, onPick }) {
   const track = root.querySelector(".scrub-track");
   const ticks = [...root.querySelectorAll(".tick")];
   const bubble = root.querySelector(".scrub-bubble");
+  // An invisible copy of the bubble, to measure the width it is going to have: the sliding
+  // text takes its new width over the slide, so the bubble's own width lags behind.
+  const measure = root.querySelector(".scrub-measure");
   // The date slides as the pointer moves: up towards later days, down towards earlier ones.
   const bubbleText = createSliding(bubble.firstElementChild, { type: "string" });
   let bubbleIndex = null;
@@ -90,13 +94,17 @@ export function createScrubber(root, { model, days, onPick }) {
     const i = Math.max(0, Math.min(n - 1, Math.round(pos)));
     ticks.forEach((tick, j) => tick.classList.toggle("is-hover", j === i));
     bubble.hidden = false;
-    bubbleText.set(describe(days[i]), bubbleIndex === null || i === bubbleIndex ? null : i > bubbleIndex ? "up" : "down");
+    const text = describe(days[i]);
+    bubbleText.set(text, bubbleIndex === null || i === bubbleIndex ? null : i > bubbleIndex ? "up" : "down");
     bubbleIndex = i;
     loadSliding();
     const r = track.getBoundingClientRect();
     const rootR = root.getBoundingClientRect();
     const x = r.left - rootR.left + ((i + 0.5) / n) * r.width;
-    const w = bubble.offsetWidth;
+    // Kept inside the strip at the width the bubble ends at, so a date that grows longer (an
+    // event's name) can't push it past the edge of the screen while it slides in.
+    measure.textContent = text;
+    const w = Math.max(bubble.offsetWidth, measure.offsetWidth) + 4;
     const clamped = Math.max(w / 2, Math.min(rootR.width - w / 2, x));
     bubble.style.left = `${clamped}px`;
     bubble.style.setProperty("--tail", `${x - clamped}px`);
