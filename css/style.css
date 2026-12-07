@@ -991,6 +991,11 @@ html:not(.drawn) .foot { visibility: hidden; }
   /* Clipped sideways for the ellipsis, but with room above and below (padding taken back by the
      margin), so a name sliding to the next one isn't cut at the edges of the line (js/slide.js). */
   .ns-side { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-block: 0.7em; margin-block: -0.7em; }
+  /* While a name is sliding (js/slide.js) it is one inline block whose new letters, still growing
+     from no width, stick out of it a little. Firefox counts that against the ellipsis and swaps
+     the whole name for "…" until the slide ends; no ellipsis then (it is back once the name is
+     plain text again). */
+  .ns-side:has(.nt-slot) { text-overflow: clip; }
   .ns-next { text-align: right; }
   .ns-tag { margin-right: 5px; font-size: 11px; color: var(--muted); }
   .ns-tag:empty { display: none; }
