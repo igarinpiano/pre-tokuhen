@@ -984,18 +984,33 @@ html:not(.drawn) .foot { visibility: hidden; }
   .ns-side { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .ns-next { text-align: right; }
   .ns-tag { margin-right: 5px; font-size: 11px; color: var(--muted); }
-  .ns-name { font-weight: 600; }
+  .ns-tag:empty { display: none; }
+  /* As one lesson gives way to the next, its color changes while the name slides (js/status.js). */
+  .ns-name { font-weight: 600; transition: color 0.4s; }
   .ns-name[class*="g-"] { color: hsl(var(--h) calc(55% * var(--s)) var(--text-l)); }
   .ns-quiet { font-weight: 400; color: var(--muted); }
   .ns-count { text-align: center; }
-  .ns-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; }
-  /* Where a side does not fit, less is shown, step by step (fit() in js/status.js). */
-  .now-status:not([data-fit="0"]) .ns-period { display: none; }
+  /* As wide as 10:00 at the least, so the label beside it stays put when a digit goes or comes
+     (9:59, 10:00); the digits slide to the middle (js/status.js). */
+  .ns-time {
+    display: inline-block;
+    min-width: 5ch;
+    justify-content: center;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+  /* The countdown for screen readers (js/status.js); .ns-time shows it, with sliding digits. */
+  .ns-time-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* Where a side does not fit, less is shown, step by step (fit() in js/status.js). Important,
+     as text that is sliding (js/slide.js) has a display of its own for the time. */
+  .now-status:not([data-fit="0"]) .ns-period { display: none !important; }
   .now-status:is([data-fit="2"], [data-fit="3"], [data-fit="4"]) {
     grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
   }
-  .now-status:is([data-fit="3"], [data-fit="4"]) .ns-word { display: none; }
-  .now-status[data-fit="4"] .ns-count .ns-tag { display: none; }
+  .now-status:is([data-fit="3"], [data-fit="4"]) .ns-word { display: none !important; }
+  .now-status[data-fit="4"] .ns-count .ns-tag { display: none !important; }
 }
 
 /* ---------- Past days ---------- */
