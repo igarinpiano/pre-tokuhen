@@ -321,6 +321,8 @@ button.cal-day:hover { background: var(--surface); }
 
 .scrubber {
   position: relative;
+  /* Nothing in the strip (the date bubble) may widen the page. */
+  overflow-x: clip;
   padding-top: 30px;
   touch-action: pan-y;
   user-select: none;
@@ -390,11 +392,16 @@ button.cal-day:hover { background: var(--surface); }
   pointer-events: none;
   z-index: 5;
 }
+/* Measures the width the bubble will end at (js/scrubber.js); never seen. */
+.scrub-bubble.scrub-measure { visibility: hidden; left: 0; transform: none; }
+.scrub-bubble.scrub-measure::after { content: none; }
 .scrub-bubble::after {
   content: "";
   position: absolute;
   top: 100%;
-  left: calc(50% + var(--tail, 0px));
+  /* Kept clear of the rounded corners: while a longer date slides in, the bubble is still
+     narrower than the place it has been given, and the tail must not hang off its edge. */
+  left: clamp(11px, calc(50% + var(--tail, 0px)), calc(100% - 11px));
   margin-left: -5px;
   border: 5px solid transparent;
   border-top-color: var(--ink);
