@@ -128,6 +128,10 @@ self.addEventListener("message", (event) => {
 
 // Notifications from the server in worker/ (see js/notify.js). Every push must show a
 // notification: Safari stops delivering to sites that receive pushes silently.
+// Each kind has its own tag (tt-day, tt-eve, tt-next, ...), so a new one replaces the last one
+// of its kind. renotify makes that replacement sound and pop up again: without it, Chrome on
+// Android swaps the text silently, and a day's list left in the tray since yesterday made
+// today's look as if it never came. renotify needs a tag (it throws without one).
 self.addEventListener("push", (event) => {
   let msg = {};
   try {
@@ -139,6 +143,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(msg.title || "前期特編 時間割", {
       body: msg.body || "",
       tag: msg.tag,
+      renotify: Boolean(msg.tag),
       icon: "icons/icon-192.png",
       data: { url: msg.url || "./" },
     }),
