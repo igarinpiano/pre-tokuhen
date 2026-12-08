@@ -351,12 +351,11 @@ button.cal-day:hover { background: var(--surface); }
   bottom: 6px;
   width: 2px;
   margin-left: -1px;
-  height: var(--th);
+  /* Grown by its height, not by scaleY: a scale would stretch the rounded ends into points. */
+  height: calc(var(--th) * var(--s, 1));
   border-radius: 1px;
   background: var(--tc);
-  transform-origin: 50% 100%;
-  transform: scaleY(var(--s, 1));
-  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.3, 1), background-color 0.15s;
+  transition: height 0.22s cubic-bezier(0.2, 0.7, 0.3, 1), background-color 0.15s;
 }
 .tick-off { --th: 6px; --tc: var(--line); }
 .tick-event { --th: 12px; --tc: var(--ink); }
