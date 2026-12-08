@@ -43,7 +43,9 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
 - Follows light and dark mode. Uses the device's own fonts (SF Pro and SF Mono on Apple
   devices), so there is nothing to download before the text appears.
 - Works offline and can be added to the Home Screen. When the timetable data or the app
-  changes, open copies show an **Update** button.
+  changes, open copies show an **Update** button. The app looks for a new version each time it
+  opens and when it comes back to the screen a minute or more after it last looked (five minutes
+  for the timetable data).
 - For AI assistants and other programs, [`llms.txt`](llms.txt) explains how to read
   [`data/timetable.json`](data/timetable.json), which holds everything the site shows.
 
