@@ -90,10 +90,16 @@ self.addEventListener("fetch", (event) => {
 });
 
 // Check every app file with the server; keep new versions for the next load and tell open pages.
-let lastCheck = 0;
-async function checkForUpdate() {
-  if (Date.now() - lastCheck < 30 * 1000) return; // several tabs opened at once check once
-  lastCheck = Date.now();
+// Pages ask on every load and when they come back to the screen after a while (js/app.js).
+// Asks that come while a check is running (several tabs opened at once) share it; any later ask
+// checks again, so an app closed and opened again right away still looks.
+let running = null;
+function checkForUpdate() {
+  running ||= checkFiles().finally(() => (running = null));
+  return running;
+}
+
+async function checkFiles() {
   const cache = await caches.open(CACHE);
   const same = (a, b) => {
     if (a.byteLength !== b.byteLength) return false;

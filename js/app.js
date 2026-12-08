@@ -116,6 +116,16 @@ async function checkForUpdate() {
   }
 }
 
+// Asks the service worker to check the app's own files for a new version (sw.js); it offers the
+// Update button when it finds one. First once this page has loaded everything it loads later
+// (afterFirstView), so the page never mixes files from two versions; after that, again whenever
+// the page comes back to the screen a minute or more after the last check.
+let lastAppCheck = 0;
+function checkAppFiles() {
+  lastAppCheck = Date.now();
+  navigator.serviceWorker?.controller?.postMessage("check-update");
+}
+
 function applyData(text, keepPosition = false) {
   store.set("tt:data", text);
   store.set("tt:hash", hash(text));
@@ -164,6 +174,7 @@ async function boot() {
     }
     if (document.visibilityState !== "visible") return;
     if (Date.now() - lastCheck > 5 * 60 * 1000) checkForUpdate();
+    if (lastAppCheck && Date.now() - lastAppCheck > 60 * 1000) checkAppFiles();
     if (isStandalone && hiddenAt && Date.now() - hiddenAt > 10 * 60 * 1000 && model && state.date !== defaultDate()) {
       noteToday();
       setDate(defaultDate());
@@ -201,7 +212,7 @@ function afterFirstView() {
     }
     await later.wallpaper().catch(() => {});
     if (betaMode) await setupAgentTools();
-    navigator.serviceWorker?.controller?.postMessage("check-update");
+    checkAppFiles();
   });
 }
 
