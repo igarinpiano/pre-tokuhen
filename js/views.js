@@ -374,16 +374,21 @@ export function renderTimeline(root, ctx) {
     (pageScroll ? window : scroller).addEventListener(type, stopAim, { passive: true, signal });
   }
 
+  // The day headers whose middle is on screen once the timeline has scrolled `shift` px further.
+  const visibleAt = (shift) => {
+    const left = labelRight();
+    const right = pos.right();
+    return headers.filter((h) => {
+      const r = h.getBoundingClientRect();
+      const mid = r.left - shift + r.width / 2;
+      return mid >= left && mid <= right;
+    });
+  };
+
   const report = () => {
     if (aim !== null && Math.abs(pos.left() - aim) <= 1) stopAim();
     const gliding = aim !== null;
-    const left = labelRight();
-    const right = pos.right();
-    const visible = headers.filter((h) => {
-      const r = h.getBoundingClientRect();
-      const mid = r.left + r.width / 2;
-      return mid >= left && mid <= right;
-    });
+    const visible = visibleAt(0);
     if (!visible.length) return;
     const a = visible[0].dataset.date;
     const b = visible[visible.length - 1].dataset.date;
@@ -419,6 +424,11 @@ export function renderTimeline(root, ctx) {
         aimDate = date;
         // In case the glide never quite arrives (and for browsers without "scrollend").
         aimTimer = setTimeout(landAim, 1500);
+        // The days passed on the way are not reported, so the scrubber is shown where the glide
+        // ends now: otherwise, while a drag on the scrubber keeps starting new glides, its range
+        // would stay on the old days until the pointer stops.
+        const ahead = visibleAt(dest - pos.left());
+        if (ahead.length) ctx.onAimRange?.(ahead[0].dataset.date, ahead[ahead.length - 1].dataset.date);
       }
       pos.to(dest, smooth);
       requestAnimationFrame(report);
