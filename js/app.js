@@ -842,6 +842,7 @@ function renderView() {
     date: state.date,
     onSelect: (d) => setDate(d),
     onOpenDay: (d) => openDay(d),
+    onAimRange: (a, b) => scrubber.setRange(a, b, state.date),
     onPrint: () => openPrintDialog(),
     onWallpaper: () => openWallpaperDialog(),
     onVisibleRange: (a, b) => {
