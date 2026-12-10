@@ -98,6 +98,53 @@ export function setCalendar(next) {
   }
 }
 
+// The first day of the week in the date picker: Sunday unless chosen there or with ?weekstart=
+// (sun, mon, … sat, or 0–6 with 0 = Sunday). Remembered like the calendar.
+export const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function parseWeekStart(v) {
+  const s = String(v ?? "").trim().toLowerCase();
+  if (/^[0-6]$/.test(s)) return Number(s);
+  if (s === "7") return 0; // ISO: 7 = Sunday
+  const i = WEEKDAY_KEYS.indexOf(s.slice(0, 3));
+  return i >= 0 && WEEKDAY_NAMES[i].startsWith(s) && s.length >= 3 ? i : null;
+}
+
+function initialWeekStart() {
+  const param = parseWeekStart(new URLSearchParams(location.search).get("weekstart"));
+  if (param !== null) {
+    try {
+      localStorage.setItem("tt:weekstart", WEEKDAY_KEYS[param]);
+    } catch {
+      /* storage unavailable */
+    }
+    return param;
+  }
+  let stored = null;
+  try {
+    stored = localStorage.getItem("tt:weekstart");
+  } catch {
+    /* storage unavailable */
+  }
+  return parseWeekStart(stored) ?? 0;
+}
+
+let weekStart = initialWeekStart();
+
+export const getWeekStart = () => weekStart;
+
+export function setWeekStart(next) {
+  const n = parseWeekStart(next);
+  if (n === null) return;
+  weekStart = n;
+  try {
+    localStorage.setItem("tt:weekstart", WEEKDAY_KEYS[n]);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 function fmt(options) {
   const key = JSON.stringify(options);
   if (!fmtCache.has(key)) fmtCache.set(key, new Intl.DateTimeFormat(locale, options));
