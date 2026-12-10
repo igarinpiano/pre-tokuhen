@@ -1,11 +1,11 @@
 // Date picker popover: one small month grid per month of the term.
 import { t } from "./i18n.js";
-import { getCalendar } from "./format.js";
+import { getCalendar, getWeekStart } from "./format.js";
 import { addDays, formatDayNum, formatLong, formatMonthYear, formatWeekdayNarrow, parseISO, toISO, todayISO } from "./format.js";
 import { esc } from "./views.js";
 
 // `getModel` returns the current data, which changes when an update is applied.
-export function createCalendar(button, popover, { getModel, onPick, onCalendar }) {
+export function createCalendar(button, popover, { getModel, onPick, onCalendar, onWeekStart }) {
   let open = false;
   let current = null;
 
@@ -18,18 +18,24 @@ export function createCalendar(button, popover, { getModel, onPick, onCalendar }
     for (let m = new Date(start.getFullYear(), start.getMonth(), 1); m <= end; m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
       months.push(new Date(m));
     }
-    // Weekday header from a known Sunday.
-    const heads = Array.from({ length: 7 }, (_, i) => formatWeekdayNarrow(addDays("2026-11-29", i)));
+    // Weekday header from a known Sunday, shifted to the chosen first day of the week.
+    const ws = getWeekStart();
+    const heads = Array.from({ length: 7 }, (_, i) => formatWeekdayNarrow(addDays("2026-11-29", ws + i)));
     const cal = getCalendar();
-    const toggle = `<div class="cal-system" role="group" aria-label="${esc(t.calendarSystem)}">
-      ${[["gregory", t.gregorian], ["japanese", t.japaneseEra]]
-        .map(([v, label]) => `<button type="button" data-cal="${v}" aria-pressed="${cal === v}">${esc(label)}</button>`)
-        .join("")}
+    const toggle = `<div class="cal-opts">
+      <div class="cal-system" role="group" aria-label="${esc(t.calendarSystem)}">
+        ${[["gregory", t.gregorian], ["japanese", t.japaneseEra]]
+          .map(([v, label]) => `<button type="button" data-cal="${v}" aria-pressed="${cal === v}">${esc(label)}</button>`)
+          .join("")}
+      </div>
+      <select class="cal-weekstart" aria-label="${esc(t.weekStart)}">
+        ${t.weekStartsOn.map((label, i) => `<option value="${i}"${i === ws ? " selected" : ""}>${esc(label)}</option>`).join("")}
+      </select>
     </div>`;
     popover.innerHTML = toggle + months
       .map((m) => {
         const first = toISO(m);
-        const lead = m.getDay();
+        const lead = (m.getDay() - ws + 7) % 7;
         const daysIn = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
         const cells = [];
         for (let i = 0; i < lead; i++) cells.push(`<span></span>`);
@@ -74,6 +80,12 @@ export function createCalendar(button, popover, { getModel, onPick, onCalendar }
   popover.setAttribute("role", "dialog");
   popover.setAttribute("aria-label", t.pickDate);
   button.addEventListener("click", () => (open ? hide() : show()));
+  popover.addEventListener("change", (e) => {
+    if (!e.target.matches(".cal-weekstart")) return;
+    onWeekStart(Number(e.target.value));
+    render();
+    popover.querySelector(".cal-weekstart")?.focus();
+  });
   popover.addEventListener("click", (e) => {
     const c = e.target.closest("[data-cal]");
     if (c) {

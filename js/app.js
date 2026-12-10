@@ -2,7 +2,7 @@ import { forcedLang, lang, t } from "./i18n.js";
 import { config } from "./config.js";
 import { icons } from "./icons.js";
 import { Model } from "./model.js";
-import { addDays, mondayOf, detectedCalendar, formatLong, formatMedium, formatUpdated, getCalendar, setCalendar, todayISO } from "./format.js";
+import { addDays, mondayOf, detectedCalendar, detectedWeekStart, formatLong, formatMedium, formatUpdated, getCalendar, getWeekStart, setCalendar, setWeekStart, todayISO, WEEKDAY_KEYS } from "./format.js";
 import { createScrubber } from "./scrubber.js";
 import { createStatus } from "./status.js";
 import { createCalendar } from "./calendar.js";
@@ -301,7 +301,7 @@ function readSelection() {
   state.sel.division = /^[abcklmno]$/.test(d) ? d : null;
   state.sel.electives = {};
   for (const [k, v] of source) {
-    if (!["class", "division", "lang", "cal", "vimium", "theme", "beta"].includes(k)) state.sel.electives[k] = v.toLowerCase();
+    if (!["class", "division", "lang", "cal", "weekstart", "vimium", "theme", "beta"].includes(k)) state.sel.electives[k] = v.toLowerCase();
   }
 }
 
@@ -326,6 +326,7 @@ function queryString() {
   if (xpActive) p.set("theme", "xp");
   // Keep a calendar the browser could not detect, so bookmarks and Home Screen apps remember it.
   if (getCalendar() !== detectedCalendar) p.set("cal", getCalendar());
+  if (getWeekStart() !== detectedWeekStart) p.set("weekstart", WEEKDAY_KEYS[getWeekStart()]);
   return p.toString();
 }
 
@@ -905,6 +906,10 @@ function build() {
       onCalendar: (c) => {
         setCalendar(c);
         build();
+        writeURL();
+      },
+      onWeekStart: (n) => {
+        setWeekStart(n);
         writeURL();
       },
     });

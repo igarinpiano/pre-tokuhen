@@ -340,6 +340,7 @@ html.xp button.cal-day:hover { background: #dbe6fa; }
 html.xp .cal-day.is-today { color: inherit; box-shadow: inset 0 0 0 1px #d4351c; }
 html.xp .cal-day.is-selected, html.xp .cal-day.is-selected:hover { background: var(--xp-select); color: #fff; }
 html.xp .cal-system { background: none; padding: 0; gap: 4px; }
+html.xp .cal-weekstart { border: 1px solid #7f9db9; border-radius: 0; background: #fff; color: #000; }
 html.xp .cal-system button { border: 1px solid #003c74; border-radius: 3px; background: linear-gradient(180deg, #fff, #ecebe6 86%, #d6d0c5); color: #000; }
 html.xp .cal-system button[aria-pressed="true"] { background: #f6f5f0; box-shadow: inset 1px 1px 2px rgb(0 0 0 / 0.25); font-weight: 700; }
 
