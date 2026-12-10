@@ -98,8 +98,11 @@ export function setCalendar(next) {
   }
 }
 
-// The first day of the week in the date picker: Sunday unless chosen there or with ?weekstart=
-// (sun, mon, … sat, or 0–6 with 0 = Sunday). Remembered like the calendar.
+// The first day of the week in the date picker: chosen there or with ?weekstart= (sun, mon, … sat,
+// or 0–6 with 0 = Sunday) and remembered like the calendar; otherwise the device's language and
+// region's own (Intl.Locale weekInfo, e.g. Monday for en-GB), and Sunday where that's unknown.
+// Browsers give the region's default rather than a first day changed in the system settings,
+// unless the language tag carries it (-u-fw-mon).
 export const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const WEEKDAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
@@ -110,6 +113,25 @@ function parseWeekStart(v) {
   const i = WEEKDAY_KEYS.indexOf(s.slice(0, 3));
   return i >= 0 && WEEKDAY_NAMES[i].startsWith(s) && s.length >= 3 ? i : null;
 }
+
+function detectWeekStart() {
+  const sys = (navigator.languages && navigator.languages[0]) || navigator.language || "";
+  // The resolved locale drops -u-fw-, so a tag that carries it comes first.
+  const tags = [/-u-(?:.+-)?fw-/i.test(sys) ? sys : null, Intl.DateTimeFormat().resolvedOptions().locale, sys];
+  for (const tag of tags) {
+    if (!tag) continue;
+    try {
+      const loc = new Intl.Locale(tag);
+      const info = typeof loc.getWeekInfo === "function" ? loc.getWeekInfo() : loc.weekInfo;
+      if (info && info.firstDay >= 1 && info.firstDay <= 7) return info.firstDay % 7; // 7 = Sunday
+    } catch {
+      /* not supported */
+    }
+  }
+  return 0;
+}
+
+export const detectedWeekStart = detectWeekStart();
 
 function initialWeekStart() {
   const param = parseWeekStart(new URLSearchParams(location.search).get("weekstart"));
@@ -127,7 +149,7 @@ function initialWeekStart() {
   } catch {
     /* storage unavailable */
   }
-  return parseWeekStart(stored) ?? 0;
+  return parseWeekStart(stored) ?? detectedWeekStart;
 }
 
 let weekStart = initialWeekStart();

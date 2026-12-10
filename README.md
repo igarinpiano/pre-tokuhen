@@ -11,8 +11,10 @@ including the winter break, the K-pack mock exam, the Common Test and self-scori
 - Japanese UI by default; English when the browser's language isn't Japanese.
   Dates follow the device's calendar setting (e.g. 令和8年) where the browser exposes it.
   Safari doesn't, so the date picker has a 西暦／和暦 (Gregorian / Japanese era) switch.
-  Next to it, a menu picks the day the date picker's weeks start on (Sunday unless changed;
-  also `weekstart=` in the address).
+  Next to it, a menu picks the day the date picker's weeks start on (also `weekstart=` in the
+  address). Until it's changed, weeks start on the usual day for the device's language and region
+  (Sunday in Japan and the US, Monday in the UK and most of Europe): browsers don't expose a first
+  day changed in the system settings.
 - Arrow keys: ← / → move by a school day in every view (Shift+← / → by a week), and Return
   opens the selected day from the week or timeline view. On phones the date strip is pinned to
   the bottom of the screen, so the thumb can slide through the days in any view.
@@ -70,7 +72,7 @@ https://igarinpiano.github.io/pre-tokuhen/?class=3&division=l&soc-bckl=pol
 | `sci-bc` | `bio-b`, `earth-b` |
 | `lang` | `ja` or `en` (optional; overrides the browser language) |
 | `cal` | `japanese` or `gregory` (optional; set by the 西暦／和暦 switch in the date picker) |
-| `weekstart` | `sun` (default), `mon`, `tue`, `wed`, `thu`, `fri` or `sat`, or `0`–`6` with `0` for Sunday (optional; the first day of the week in the date picker, also set by the menu next to the 西暦／和暦 switch) |
+| `weekstart` | `sun`, `mon`, `tue`, `wed`, `thu`, `fri` or `sat`, or `0`–`6` with `0` for Sunday (optional; the first day of the week in the date picker, also set by the menu next to the 西暦／和暦 switch; without it, the usual day for the device's language and region) |
 | `vimium` | `1` (optional; the timeline scrolls the page sideways so Vimium's `h` / `l` work) |
 | `theme` | `xp` (optional; the Windows XP-style look described below) |
 | `beta` | `1` (optional; shows features still being tried out: notifications and tools for AI agents, below) |
