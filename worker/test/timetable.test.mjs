@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DEFAULT_PREFS, anyDue, applyOnce, changeMessage, checkSpecials, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials,
+  DEFAULT_PREFS, anyDue, applyOnce, changeMessage, checkSpecials, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials,
   pendingOnce, toMinutes,
 } from "../src/timetable.js";
 
@@ -19,6 +19,58 @@ const hm = (r) => [r.kind, `${Math.floor(r.at / 60)}:${String(r.at % 60).padStar
 
 test("jst", () => {
   assert.deepEqual(jst(Date.UTC(2026, 10, 29, 23, 30)), { date: "2026-11-30", minute: 8 * 60 + 30 });
+});
+
+test("cronMinute: from :55 on, a time counts as the next minute", () => {
+  const x = Date.UTC(2026, 11, 11, 5, 40); // 14:40 in Japan
+  assert.equal(cronMinute(x - 500), x); // Cloudflare's run for 14:40 (scheduledTime 14:39:59.5)
+  assert.equal(cronMinute(x - 5000), x); // 14:39:55
+  assert.equal(cronMinute(x - 5001), x - 60000); // 14:39:54.999 is still 14:39
+  assert.equal(cronMinute(x), x);
+  assert.equal(cronMinute(x + 30000), x);
+  assert.equal(jst(cronMinute(Date.UTC(2026, 11, 11, 14, 59, 59, 500))).date, "2026-12-12"); // 23:59:59.5 is the next day's 0:00
+});
+
+// The cron job's windows as tick() works them out, for runs that start `early` ms before each
+// minute. Runs before `switchAt` (a minute of the day) round as the old code did (floor).
+const cronDay = (date, early, switchAt = 0, lastTick = 0) => {
+  const midnight = Date.parse(`${date}T00:00:00+09:00`);
+  let last = lastTick;
+  const out = [];
+  for (let m = 0; m < 1440; m++) {
+    const scheduled = midnight + m * 60000 - early;
+    const at = m < switchAt ? Math.floor(scheduled / 60000) * 60000 : cronMinute(scheduled);
+    const nowMinute = at / 60000;
+    const { date: today, minute } = jst(at);
+    const behind = last ? Math.min(nowMinute - last, 15) : 1;
+    last = nowMinute;
+    if (today !== date || behind <= 0) continue;
+    out.push(...dueReminders(data, today, minute - behind, minute).map((r) => ({ ...r, at: m })));
+  }
+  return out;
+};
+
+test("cron runs that start early send each reminder once, in its own minute", () => {
+  const due = [["day", toMinutes("08:30")], ["next", toMinutes("09:35")], ["next", toMinutes("12:30")], ["next", toMinutes("13:35")]];
+  const before = Math.floor(Date.parse("2026-11-29T23:59:00+09:00") / 60000);
+  for (const early of [100, 500, 1000, 4999]) {
+    assert.deepEqual(cronDay("2026-11-30", early, 0, before).map((r) => [r.kind, r.at]), due, `${early} ms early`);
+  }
+  // A run that starts after the minute is still in that minute.
+  assert.deepEqual(cronDay("2026-11-30", -800, 0, before).map((r) => [r.kind, r.at]), due);
+});
+
+test("the first runs after deploying the fix: nothing missed, nothing twice", () => {
+  const before = Math.floor(Date.parse("2026-11-29T23:59:00+09:00") / 60000);
+  for (let switchAt = toMinutes("08:20"); switchAt <= toMinutes("13:40"); switchAt++) {
+    const sent = cronDay("2026-11-30", 500, switchAt, before);
+    assert.deepEqual(sent.map((r) => r.kind), ["day", "next", "next", "next"], `switch at ${switchAt}`);
+    for (const r of sent) {
+      const dueAt = r.kind === "day" ? toMinutes("08:30") : r.start - 10;
+      // One minute late (as before) only for a reminder due in the minute of the switch itself.
+      assert.equal(r.at, dueAt + (dueAt < switchAt ? 1 : 0), `switch at ${switchAt}`);
+    }
+  }
 });
 
 test("reminders on a normal day: the list before period 1, then each lesson", () => {
