@@ -88,6 +88,14 @@ export function jst(ms) {
   return { date: d.toISOString().slice(0, 10), minute: d.getUTCHours() * 60 + d.getUTCMinutes() };
 }
 
+// The minute a cron run stands for, in ms. Cloudflare starts the run for minute x a fraction of a
+// second early (its scheduledTime is about x-1:59.5), so a plain floor made every reminder one
+// minute late. From :55 on, a time counts as the next minute.
+export const EARLY_MS = 5000;
+export function cronMinute(ms) {
+  return Math.floor((ms + EARLY_MS) / 60000) * 60000;
+}
+
 // "class=3&division=l&soc-bckl=pol" → { class, division, electives }
 export function parseSel(query) {
   const p = new URLSearchParams(query);

@@ -11,7 +11,7 @@
 
 import { Vapid, sendPush } from "./push.js";
 import {
-  anyDue, applyOnce, changeMessage, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, strings,
+  anyDue, applyOnce, changeMessage, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, strings,
 } from "./timetable.js";
 
 const MAX_SUBSCRIPTIONS = 3000;
@@ -230,8 +230,10 @@ function groups(subs) {
 }
 
 export async function tick(env, nowMs) {
-  const nowMinute = Math.floor(nowMs / 60000);
-  const { date: today, minute } = jst(nowMs);
+  // The same rounded time for last_tick and for the Japanese minute, so the windows stay contiguous.
+  const at = cronMinute(nowMs);
+  const nowMinute = at / 60000;
+  const { date: today, minute } = jst(at);
   const state = await getState(env);
   const specials = parseSpecials(state.specials);
 
