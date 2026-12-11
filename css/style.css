@@ -88,10 +88,13 @@ html { -webkit-text-size-adjust: 100%; }
 
 /* System fonts only, so nothing is downloaded before the text can be drawn: SF Pro and Hiragino
    Sans on Apple devices, Segoe UI and Yu Gothic UI on Windows, Roboto and Noto Sans CJK on
-   Android. Clock times use the monospaced system font (SF Mono on Apple devices). */
+   Android. Clock times use the monospaced system font (SF Mono on Apple devices).
+   No older fallbacks such as Hiragino Kaku Gothic ProN or Meiryo: every system that would need
+   them (before macOS 10.11 or Windows 8.1) is long gone, and Firefox's fingerprinting
+   protection logs a warning for each one it holds back. */
 :root {
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN",
-    "Segoe UI", "Yu Gothic UI", Meiryo, Roboto, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", "Yu Gothic UI",
+    Roboto, "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace;
 }
 
