@@ -133,7 +133,10 @@ async function deliver(env, jobs) {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Internal-Secret": env.INTERNAL_SECRET },
         body: JSON.stringify(part),
-      }).catch((err) => console.error("hand-off failed", err)),
+      }).then(
+        (res) => res.ok || console.error("hand-off failed: HTTP", res.status),
+        (err) => console.error("hand-off failed", err),
+      ),
     ),
   );
 }
@@ -147,8 +150,13 @@ async function handle(req, env) {
   if (req.method === "GET" && url.pathname === "/") return new Response("tokuhen push: ok\n");
   if (req.method !== "POST") return json({ error: "not found" }, 404, headers);
 
+  // A hand-off of PER_INVOCATION jobs is about 10 KB with real push addresses (about 200
+  // characters each), and up to about 100 KB with the longest texts a push may carry, more than
+  // the site's requests may be, so it has a limit of its own (after the secret is checked).
+  const internal = url.pathname === "/internal/send";
+  if (internal && (!env.INTERNAL_SECRET || req.headers.get("X-Internal-Secret") !== env.INTERNAL_SECRET)) return json({ error: "forbidden" }, 403);
   const text = await req.text();
-  if (text.length > 8192) return json({ error: "too large" }, 413, headers);
+  if (text.length > (internal ? 131072 : 8192)) return json({ error: "too large" }, 413, headers);
   let body;
   try {
     body = JSON.parse(text);
@@ -156,10 +164,7 @@ async function handle(req, env) {
     return json({ error: "bad json" }, 400, headers);
   }
 
-  if (url.pathname === "/internal/send") {
-    if (!env.INTERNAL_SECRET || req.headers.get("X-Internal-Secret") !== env.INTERNAL_SECRET) return json({ error: "forbidden" }, 403);
-    return json(await deliverHere(env, Array.isArray(body) ? body.slice(0, PER_INVOCATION) : []), 200);
-  }
+  if (internal) return json(await deliverHere(env, Array.isArray(body) ? body.slice(0, PER_INVOCATION) : []), 200);
 
   if (url.pathname === "/subscribe") {
     const sub = validSubscription(body.subscription, env);
