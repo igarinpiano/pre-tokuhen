@@ -5,7 +5,10 @@ A Cloudflare Worker that sends the site's notifications (`?beta=1` shows the bel
 - **Timetable changes**: once a minute it reads `data/timetable.json` from the site. When the
   file has changed (and looks the same on two runs in a row), every subscriber whose own lessons
   changed gets a list of them. Changes found between 22:00 and 6:00 wait until 6:00.
-- **10 minutes before each lesson**: the next lesson, with its times and room.
+- **10 minutes before each lesson**: the next lesson, with its times and room. A reminder that the
+  phone gets late (an iPhone in standby can hold a push for a while) still comes until the lesson
+  ends, and the site's service worker writes its title when it shows it: the minutes really left,
+  or that the lesson has started.
 - **10 minutes before the first lesson**: the day's timetable instead. On days whose times
   aren't known (`bells: null`), the day's timetable comes at 7:30 and there are no reminders.
 
