@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   DEFAULT_PREFS, anyDue, applyOnce, changeMessage, checkSpecials, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials,
-  pendingOnce, toMinutes,
+  pendingOnce, reminderTtl, toMinutes,
 } from "../src/timetable.js";
 
 const data = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
@@ -106,6 +106,12 @@ test("texts", () => {
   const en = nextMessage(data, "2026-11-30", 1, sel, "en", 10);
   assert.equal(en.title, "In 10 min: English");
   assert.equal(en.body, "P2–3 · 9:45–11:45 · Room 234");
+  // When the lesson starts and ends, for the device to write the title when it shows it.
+  assert.equal(next.soon, "あと{n}分：政経");
+  assert.equal(next.started, "始まっています：政経");
+  assert.equal(next.starts, Date.parse("2026-12-01T12:40:00+09:00"));
+  assert.equal(next.ends, Date.parse("2026-12-01T13:35:00+09:00"));
+  assert.equal(en.started, "Started: English");
   console.log(day.body);
 });
 
@@ -270,6 +276,8 @@ test("specials: sessions", () => {
   assert.deepEqual([a.title, a.body], ["あと10分：理科", "河合塾 Kパック模試 · 9:00〜10:00"]);
   const b = nextMessage(data, "2027-01-06", 1, sel, "en", 10, DEFAULT_PREFS, specials);
   assert.deepEqual([b.title, b.body], ["In 10 min: 数学", "Kawaijuku K-pack mock exam · from 10:30"], "ja where en is missing");
+  assert.equal(a.ends, Date.parse("2027-01-06T10:00:00+09:00"));
+  assert.equal(b.ends, null, "a session without an end");
 });
 
 test("specials: muted dates, and changes held until a set time", () => {
@@ -334,4 +342,17 @@ test("anyDue covers special days", () => {
       assert.equal(anyDue(data, date, m - 1, m, specials), someone, `${date} ${m}`);
     }
   }
+});
+
+test("a reminder stays deliverable until the lesson ends", () => {
+  const next = nextMessage(data, "2026-12-01", 2, sel, "ja", 10); // 12:40–13:35
+  const sent = Date.parse("2026-12-01T12:30:00+09:00");
+  assert.equal(reminderTtl(next, sent), 65 * 60);
+  assert.equal(reminderTtl({ ...next, ends: null }, sent), 70 * 60, "an hour after the start when the end isn't known");
+  assert.equal(reminderTtl({ title: "x" }, sent), 60, "nothing known: the shortest");
+  // A once text with its own title keeps it: the device mustn't rewrite it.
+  const once = applyOnce(next, [{ id: "x", ja: { title: "お知らせ" } }], "ja");
+  assert.equal(once.title, "お知らせ");
+  assert.equal("soon" in once || "started" in once, false);
+  assert.equal(applyOnce(next, [{ id: "x", ja: { before: "前文" } }], "ja").soon, "あと{n}分：政経", "only text added: the title is still written on the device");
 });

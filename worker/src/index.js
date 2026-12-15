@@ -11,7 +11,7 @@
 
 import { Vapid, sendPush } from "./push.js";
 import {
-  anyDue, applyOnce, changeMessage, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, strings,
+  anyDue, applyOnce, changeMessage, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, reminderTtl, strings,
 } from "./timetable.js";
 
 const MAX_SUBSCRIPTIONS = 3000;
@@ -304,7 +304,12 @@ export async function tick(env, nowMs) {
         ttl = left > 0 ? left * 60 : 3 * 3600;
       } else {
         m = nextMessage(data, today, r.slot, g.sel, g.lang, left, g.prefs, specials);
-        ttl = left * 60; // worth nothing once the lesson has started
+        if (m) {
+          // Still of use until the lesson ends (the device rewrites the title, see nextMessage).
+          ttl = Math.max(left * 60, reminderTtl(m, at));
+          const { ends, ...rest } = m;
+          m = rest;
+        }
       }
       if (m) messages.push([m, { ttl, urgency: "high", topic: r.kind }]);
     }

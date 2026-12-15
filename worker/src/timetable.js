@@ -25,6 +25,7 @@ const S = {
     dayPlanTitle: (date) => `今日の予定 ${date}`,
     evePlanTitle: (date) => `明日の予定 ${date}`,
     nextTitle: (min, name) => `あと${min}分：${name}`,
+    startedTitle: (name) => `始まっています：${name}`,
     span: (a, b) => `${clock(a)}〜${clock(b)}`,
     from: (a) => `${clock(a)}〜`,
     sep: " · ",
@@ -52,6 +53,7 @@ const S = {
     dayPlanTitle: (date) => `Today: ${date}`,
     evePlanTitle: (date) => `Tomorrow: ${date}`,
     nextTitle: (min, name) => `In ${min} min: ${name}`,
+    startedTitle: (name) => `Started: ${name}`,
     span: (a, b) => `${clock(a)}–${clock(b)}`,
     from: (a) => `from ${clock(a)}`,
     sep: " · ",
@@ -399,15 +401,23 @@ export function onceTarget(kinds) {
 
 export function applyOnce(message, items, lang) {
   let { title, body } = message;
+  let retitled = false;
   for (const o of items) {
     const t = pick(o, lang);
     if (t.title) {
       body = [title, body].filter(Boolean).join("\n");
       title = t.title;
+      retitled = true;
     }
     body = [t.before, body, t.after].filter(Boolean).join("\n");
   }
-  return { ...message, title, body };
+  const out = { ...message, title, body };
+  // The once title stays: the device mustn't swap it for the minutes left (see nextMessage).
+  if (retitled) {
+    delete out.soon;
+    delete out.started;
+  }
+  return out;
 }
 
 /* ---------- When to send ---------- */
@@ -517,6 +527,25 @@ export function dayMessage(data, date, sel, lang, prefs = DEFAULT_PREFS, tomorro
   return { title, body, tag: tomorrow ? "tt-eve" : "tt-day" };
 }
 
+// Epoch ms of a time ("HH:MM") on a date in Japan.
+const epoch = (date, hhmm) => Date.parse(`${date}T00:00:00+09:00`) + toMinutes(hhmm) * 60000;
+
+// A reminder that the push service delivers late is still worth having until the lesson ends
+// (iPhones in standby or Low Power Mode can hold a push for many minutes). So it says when the
+// lesson starts and ends (`starts`, `ends`, epoch ms; `ends` null when not known), and the
+// service worker writes the title when it shows it: `soon` with {n} for the minutes left, or
+// `started` once the lesson has begun. `title` is the same as `soon` at the time of sending.
+const timing = (s, date, name, start, end) =>
+  start ? { soon: s.nextTitle("{n}", name), started: s.startedTitle(name), starts: epoch(date, start), ends: end ? epoch(date, end) : null } : {};
+
+// Seconds a reminder stays deliverable: until the lesson ends, or an hour after it starts when
+// the end isn't known, and never less than until it starts.
+export const LESSON_FALLBACK = 3600 * 1000;
+export function reminderTtl(message, nowMs) {
+  const until = message.ends || (message.starts ? message.starts + LESSON_FALLBACK : nowMs);
+  return Math.max(60, Math.round((until - nowMs) / 1000));
+}
+
 export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft, prefs = DEFAULT_PREFS, specials = NO_SPECIALS) {
   const s = strings(lang);
   if (!hasLessons(data.days[date])) {
@@ -526,7 +555,8 @@ export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft, prefs
     const parts = [];
     if (x.name && ev.name) parts.push(ev.name);
     if (prefs.time) parts.push(x.end ? s.span(x.start, x.end) : s.from(x.start));
-    return { title: s.nextTitle(minutesLeft, x.name || ev.name), body: parts.join(s.sep), tag: "tt-next" };
+    const name = x.name || ev.name;
+    return { title: s.nextTitle(minutesLeft, name), body: parts.join(s.sep), tag: "tt-next", ...timing(s, date, name, x.start, x.end) };
   }
   const l = lesson(data, date, data.days[date].slots[slotIndex], sel, lang);
   if (!l) return null;
@@ -534,7 +564,7 @@ export function nextMessage(data, date, slotIndex, sel, lang, minutesLeft, prefs
   if (prefs.time && l.start && l.end) parts.push(s.span(l.start, l.end));
   if (prefs.room && l.room) parts.push(s.room(l.room));
   if (l.changed) parts.push(s.changed);
-  return { title: s.nextTitle(minutesLeft, l.name), body: parts.join(s.sep), tag: "tt-next" };
+  return { title: s.nextTitle(minutesLeft, l.name), body: parts.join(s.sep), tag: "tt-next", ...timing(s, date, l.name, l.start, l.end) };
 }
 
 // What changed for this student between two versions of the data, from `fromDate` on.

@@ -145,8 +145,15 @@ self.addEventListener("push", (event) => {
   } catch {
     msg = { body: event.data ? event.data.text() : "" };
   }
+  // A reminder before a lesson carries its start time, and the title is written now: a push
+  // that the phone got late says how many minutes are really left, or that the lesson started.
+  let title = msg.title;
+  if (msg.starts && msg.soon && msg.started) {
+    const left = Math.round((msg.starts - Date.now()) / 60000);
+    title = left > 0 ? msg.soon.replace("{n}", left) : msg.started;
+  }
   event.waitUntil(
-    self.registration.showNotification(msg.title || "前期特編 時間割", {
+    self.registration.showNotification(title || "前期特編 時間割", {
       body: msg.body || "",
       tag: msg.tag,
       renotify: Boolean(msg.tag),
