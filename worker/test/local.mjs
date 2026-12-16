@@ -13,7 +13,11 @@ import { b64u, fromB64u, generateVapidKeys } from "../src/push.js";
 const WORKER = "http://127.0.0.1:8787";
 const PUSH = "http://127.0.0.1:9999";
 const DATA = "http://127.0.0.1:8001";
-const original = readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8");
+// The special days below need an event day: 1/5 stands in for one here, as it was before the
+// real file got the K-pack timetable.
+const fileData = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
+fileData.days["2027-01-05"] = { event: "kpack" };
+const original = JSON.stringify(fileData);
 let served = original;
 
 /* Fake push service: decrypts every message with the matching "browser" keys. */
