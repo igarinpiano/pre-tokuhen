@@ -3,7 +3,7 @@
     "ja": "前期特編 時間割",
     "en": "Tokuhen Timetable"
   },
-  "updated": "2026-11-28",
+  "updated": "2026-12-17",
   "term": {
     "start": "2026-11-30",
     "end": "2027-01-15"
@@ -35,11 +35,17 @@
     "p": {
       "ja": "午後特",
       "en": "PM-toku"
+    },
+    "k": {
+      "ja": "Kパック",
+      "en": "K-pack"
     }
   },
   "bells": {
     "normal": {"1": ["08:40", "09:35"], "2": ["09:45", "10:40"], "3": ["10:50", "11:45"], "4": ["12:40", "13:35"], "5": ["13:45", "14:40"], "6": ["14:50", "15:45"]},
     "thu": {"1": ["08:40", "09:35"], "2": ["09:45", "10:40"], "3": ["10:50", "11:45"], "4": ["12:25", "13:20"], "5": ["13:30", "14:25"], "6": ["14:35", "15:30"]},
+    "kpack1": {"1": ["08:40", "09:40"], "2": ["09:50", "10:50"], "3": ["11:00", "11:10"], "4": ["11:50", "13:20"], "5": ["13:35", "14:55"], "6": ["15:10", "15:40"]},
+    "kpack2": {"1": ["08:40", "09:40"], "2": ["09:50", "10:50"], "3": ["11:00", "11:10"], "4": ["11:50", "13:00"], "5": ["13:15", "14:25"], "6": ["14:40", "15:40"]},
     "a": "normal",
     "p": "normal"
   },
@@ -239,6 +245,58 @@
       "en": "Self-study",
       "short": {"ja": "自", "en": "SS"},
       "group": "other"
+    },
+    "en-r": {
+      "ja": "英語リーディング",
+      "en": "English Reading",
+      "abbr": {"ja": "英語R", "en": "Eng. Reading"},
+      "short": {"ja": "英R", "en": "R"},
+      "group": "english"
+    },
+    "en-l": {
+      "ja": "英語リスニング",
+      "en": "English Listening",
+      "abbr": {"ja": "英語L", "en": "Eng. Listening"},
+      "short": {"ja": "英L", "en": "L"},
+      "group": "english"
+    },
+    "kp-soc1": {
+      "ja": "地歴公民 1科目目",
+      "en": "Geo., History & Civics, 1st",
+      "abbr": {"ja": "地歴公民1", "en": "Soc. 1st"},
+      "short": {"ja": "社1", "en": "S1"},
+      "group": "social",
+      "detail": {"ja": "2科目登録者のみ", "en": "If taking two"}
+    },
+    "kp-soc2": {
+      "ja": "地歴公民 2科目目",
+      "en": "Geo., History & Civics, 2nd",
+      "abbr": {"ja": "地歴公民2", "en": "Soc. 2nd"},
+      "short": {"ja": "社2", "en": "S2"},
+      "group": "social",
+      "detail": {"ja": "1科目登録者も", "en": "Or if taking one"}
+    },
+    "kp-sci1": {
+      "ja": "理科 1科目目",
+      "en": "Science, 1st",
+      "abbr": {"ja": "理科1", "en": "Sci. 1st"},
+      "short": {"ja": "理1", "en": "Sc1"},
+      "group": "science",
+      "detail": {"ja": "2科目登録者のみ", "en": "If taking two"}
+    },
+    "kp-sci2": {
+      "ja": "理科 2科目目",
+      "en": "Science, 2nd",
+      "abbr": {"ja": "理科2", "en": "Sci. 2nd"},
+      "short": {"ja": "理2", "en": "Sc2"},
+      "group": "science",
+      "detail": {"ja": "1科目登録者も", "en": "Or if taking one"}
+    },
+    "shr": {
+      "ja": "SHR",
+      "en": "Homeroom",
+      "short": {"ja": "SHR", "en": "HR"},
+      "group": "other"
     }
   },
   "days": {
@@ -418,10 +476,28 @@
       ]
     },
     "2027-01-05": {
-      "event": "kpack"
+      "type": "k",
+      "bells": "kpack1",
+      "slots": [
+        {"periods": [1], "by": "class", "cells": {"1": "kp-soc1", "2": "kp-soc1", "3": "kp-soc1", "4": "kp-soc1", "5": "kp-soc1", "6": "kp-soc1", "7": "kp-soc1", "8": "kp-soc1"}},
+        {"periods": [2], "by": "class", "cells": {"1": "kp-soc2", "2": "kp-soc2", "3": "kp-soc2", "4": "kp-soc2", "5": "kp-soc2", "6": "kp-soc2", "7": "kp-soc2", "8": "kp-soc2"}},
+        {"periods": [3], "by": "class", "cells": {"1": "shr", "2": "shr", "3": "shr", "4": "shr", "5": "shr", "6": "shr", "7": "shr", "8": "shr"}},
+        {"periods": [4], "by": "class", "cells": {"1": "ja", "2": "ja", "3": "ja", "4": "ja", "5": "ja", "6": "ja", "7": "ja", "8": "ja"}},
+        {"periods": [5], "by": "class", "cells": {"1": "en-r", "2": "en-r", "3": "en-r", "4": "en-r", "5": "en-r", "6": "en-r", "7": "en-r", "8": "en-r"}},
+        {"periods": [6], "by": "class", "cells": {"1": "en-l", "2": "en-l", "3": "en-l", "4": "en-l", "5": "en-l", "6": "en-l", "7": "en-l", "8": "en-l"}}
+      ]
     },
     "2027-01-06": {
-      "event": "kpack"
+      "type": "k",
+      "bells": "kpack2",
+      "slots": [
+        {"periods": [1], "by": "class", "cells": {"1": "kp-sci1", "2": "kp-sci1", "3": "kp-sci1", "4": "kp-sci1", "5": "kp-sci1", "6": "kp-sci1", "7": "kp-sci1", "8": "kp-sci1"}},
+        {"periods": [2], "by": "class", "cells": {"1": "kp-sci2", "2": "kp-sci2", "3": "kp-sci2", "4": "kp-sci2", "5": "kp-sci2", "6": "kp-sci2", "7": "kp-sci2", "8": "kp-sci2"}},
+        {"periods": [3], "by": "class", "cells": {"1": "shr", "2": "shr", "3": "shr", "4": "shr", "5": "shr", "6": "shr", "7": "shr", "8": "shr"}},
+        {"periods": [4], "by": "class", "cells": {"1": "m1", "2": "m1", "3": "m1", "4": "m1", "5": "m1", "6": "m1", "7": "m1", "8": "m1"}},
+        {"periods": [5], "by": "class", "cells": {"1": "m2", "2": "m2", "3": "m2", "4": "m2", "5": "m2", "6": "m2", "7": "m2", "8": "m2"}},
+        {"periods": [6], "by": "class", "cells": {"1": "info", "2": "info", "3": "info", "4": "info", "5": "info", "6": "info", "7": "info", "8": "info"}}
+      ]
     },
     "2027-01-07": {
       "bells": null,

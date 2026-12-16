@@ -167,7 +167,8 @@ Everything the site shows comes from [`data/timetable.json`](data/timetable.json
   - `by` — `"class"` (cells `"1"`–`"8"`) or `"division"` (cells `"a"`…`"o"`).
   - `cells` — subject id for each class or division.
   - `changed` — cells that differ from the usual timetable (shown with a mark).
-  - `type` — `"a"` for 午前特 (AM-toku) days, `"p"` for 午後特 (PM-toku) days.
+  - `type` — `"a"` for 午前特 (AM-toku) days, `"p"` for 午後特 (PM-toku) days, `"k"` for the
+    K-pack mock exam days (January 5–6), whose exams are listed as lessons with their own `bells`.
   - `bells` — this day's own period times, overriding `bells` for its type (see below).
 - `subjects` — names (`ja`, `en`), optional shorter names for tight spaces (`abbr`, e.g. the timeline's row labels), one- or two-letter labels for timeline cells (`short`), and color group.
 - `electives` — the choices for each elective subject.

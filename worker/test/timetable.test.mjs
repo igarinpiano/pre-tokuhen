@@ -6,9 +6,14 @@ import {
   pendingOnce, reminderTtl, toMinutes,
 } from "../src/timetable.js";
 
-const data = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
-const sel = parseSel("class=3&division=l&soc-bckl=pol");
+const real = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
 const clone = (x) => JSON.parse(JSON.stringify(x));
+// The tests of event days and special days use 1/5–1/6 as event days, as they were before the
+// real file got the K-pack timetable (tested on its own below).
+const data = clone(real);
+data.days["2027-01-05"] = { event: "kpack" };
+data.days["2027-01-06"] = { event: "kpack" };
+const sel = parseSel("class=3&division=l&soc-bckl=pol");
 // Runs the cron once a minute through the whole day, as the Worker does.
 const wholeDay = (date, prefs, specials) => {
   const out = [];
@@ -93,6 +98,22 @@ test("Thursday times, event days and days without times", () => {
   assert.deepEqual(wholeDay("2026-12-26"), []);
   assert.deepEqual(wholeDay("2027-01-07"), [{ slot: null, kind: "day", start: null, at: 7 * 60 + 30 }]);
   assert.equal(dueReminders(data, "2027-01-07", 7 * 60 + 29, 7 * 60 + 30).length, 1);
+});
+
+test("K-pack days: their own times, and the day's type in the title", () => {
+  const day = (date, prefs) => {
+    const out = [];
+    for (let m = 0; m < 1440; m++) out.push(...dueReminders(real, date, m - 1, m, prefs).map((r) => ({ ...r, at: m })));
+    return out.map(hm);
+  };
+  assert.deepEqual(day("2027-01-05"), [["day", "8:30"], ["next", "9:40"], ["next", "10:50"], ["next", "11:40"], ["next", "13:25"], ["next", "15:00"]]);
+  assert.deepEqual(day("2027-01-06"), [["day", "8:30"], ["next", "9:40"], ["next", "10:50"], ["next", "11:40"], ["next", "13:05"], ["next", "14:30"]]);
+  assert.deepEqual(day("2027-01-04", parsePrefs("eve=2000&day=0&next=0")), [["eve", "20:00"]]);
+  const m = dayMessage(real, "2027-01-05", sel, "ja");
+  assert.equal(m.title, "今日の時間割 1/5（火） Kパック");
+  assert.equal(m.body.split("\n")[3], "4時間目 11:50 国語 234教室");
+  const n = nextMessage(real, "2027-01-06", 4, sel, "ja", 10);
+  assert.deepEqual([n.title, n.body], ["あと10分：数学②", "5時間目 · 13:15〜14:25 · 234教室"]);
 });
 
 test("texts", () => {
