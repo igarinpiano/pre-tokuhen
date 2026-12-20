@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  DEFAULT_PREFS, anyDue, applyOnce, changeMessage, checkSpecials, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials,
+  BUNDLE_MAX_BYTES, DEFAULT_PREFS, anyDue, applyOnce, bundleRun, changeMessage, checkSpecials, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials,
   pendingOnce, reminderTtl, toMinutes,
 } from "../src/timetable.js";
 
@@ -376,4 +376,33 @@ test("a reminder stays deliverable until the lesson ends", () => {
   assert.equal(once.title, "お知らせ");
   assert.equal("soon" in once || "started" in once, false);
   assert.equal(applyOnce(next, [{ id: "x", ja: { before: "前文" } }], "ja").soon, "あと{n}分：政経", "only text added: the title is still written on the device");
+});
+
+test("a device's notifications from one run each carry the others (bundleRun)", () => {
+  const at = Date.parse("2026-12-21T06:00:00+09:00");
+  const change = [{ title: "時間割の変更", body: "12/21 1限 化学: 8:40から → 9:10から", tag: "tt-change" }, { ttl: 12 * 3600, urgency: "normal", topic: "change" }];
+  const day = [{ title: "今日 12/21(月)", body: "1限 9:10 化学", tag: "tt-day" }, { ttl: 190 * 60, urgency: "high", topic: "day" }];
+
+  const single = bundleRun([day], at);
+  assert.deepEqual(single, [day], "one notification goes out as before");
+
+  const [a, b] = bundleRun([change, day], at);
+  assert.equal(a[1], change[1]);
+  assert.equal(b[1], day[1]);
+  assert.equal(a[0].title, change[0].title);
+  assert.equal(b[0].title, day[0].title);
+  assert.notEqual(a[0].id, b[0].id);
+  assert.deepEqual(a[0].also.map((m) => m.id), [b[0].id]);
+  assert.deepEqual(b[0].also.map((m) => m.id), [a[0].id]);
+  assert.equal(a[0].also[0].title, day[0].title, "the change notice brings the day's list");
+  assert.equal(a[0].also[0].until, at + 190 * 60 * 1000);
+  assert.equal(b[0].also[0].until, at + 12 * 3600 * 1000);
+  assert.equal(a[0].also[0].also, undefined, "copies carry no copies");
+
+  const big = [{ title: "x", body: "あ".repeat(960), tag: "tt-change" }, { ttl: 60 }];
+  const [c, d] = bundleRun([big, day], at);
+  assert.equal(c[0].also, undefined, "too big to carry copies");
+  assert.ok(c[0].id);
+  assert.equal(d[0].also, undefined);
+  for (const [m] of [c, d]) assert.ok(new TextEncoder().encode(JSON.stringify({ ...m, url: "./" })).length <= BUNDLE_MAX_BYTES);
 });

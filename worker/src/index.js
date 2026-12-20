@@ -11,7 +11,7 @@
 
 import { Vapid, sendPush } from "./push.js";
 import {
-  anyDue, applyOnce, changeMessage, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, reminderTtl, strings,
+  anyDue, applyOnce, bundleRun, changeMessage, cronMinute, dayMessage, dueReminders, formatPrefs, holdChanges, jst, nextMessage, onceTarget, parsePrefs, parseSel, parseSpecials, pendingOnce, reminderTtl, strings,
 } from "./timetable.js";
 
 const MAX_SUBSCRIPTIONS = 3000;
@@ -323,12 +323,10 @@ export async function tick(env, nowMs) {
     for (const s of g.subs) {
       // A device's first notification of a period also carries that period's once texts.
       const once = pendingOnce(specials, today, s.once, s.created);
-      messages.forEach(([message, opts], i) => {
+      const own = messages.map(([message, opts], i) => [once.length && i === target ? applyOnce(message, once, g.lang) : message, opts]);
+      bundleRun(own, at).forEach(([message, opts], i) => {
         const job = { endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth, message: { ...message, url: "./" }, ...opts };
-        if (once.length && i === target) {
-          job.message = applyOnce(job.message, once, g.lang);
-          job.once = once.map((o) => o.id).join(",");
-        }
+        if (once.length && i === target) job.once = once.map((o) => o.id).join(",");
         jobs.push(job);
       });
     }

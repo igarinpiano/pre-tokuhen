@@ -399,6 +399,32 @@ export function onceTarget(kinds) {
   return kinds.length ? 0 : -1;
 }
 
+// A device's notifications from one run go out as separate pushes at the same moment. Apple's
+// push service keeps only one notification per app for a device it can't reach right then (for
+// example an iPhone asleep at 6:00), and which one it keeps is up to Apple: the morning list and
+// a change notice sent together could leave just the change notice. So when one run has more
+// than one notification for a device, each push also carries the others (`also`), with an `id`
+// for each and `until`, when it stops being of use. The service worker (sw.js) shows whichever of
+// them it hasn't shown yet, so one push that gets through brings all of them, still as separate
+// notifications. A push that would grow too big for the push services carries no copies.
+export const BUNDLE_MAX_BYTES = 3000; // payloads may be 4096 bytes after encryption (Apple, FCM)
+
+export function bundleRun(entries, at) {
+  if (entries.length < 2) return entries;
+  const minute = Math.round(at / 60000);
+  const copies = entries.map(([message, opts], i) => ({
+    ...message,
+    id: `${minute}-${i}`,
+    until: at + Math.max(0, Math.round(opts.ttl || 0)) * 1000,
+  }));
+  return entries.map(([, opts], i) => {
+    const own = copies[i];
+    const withAlso = { ...own, also: copies.filter((_, j) => j !== i) };
+    const fits = new TextEncoder().encode(JSON.stringify({ ...withAlso, url: "./" })).length <= BUNDLE_MAX_BYTES;
+    return [fits ? withAlso : own, opts];
+  });
+}
+
 export function applyOnce(message, items, lang) {
   let { title, body } = message;
   let retitled = false;
