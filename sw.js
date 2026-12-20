@@ -11,6 +11,7 @@
 // the cache when offline. Timetable data is never cached here; the app keeps its own copy and
 // asks before updating.
 const CACHE = "tokuhen-v37";
+const SHOWN = "tokuhen-shown"; // ids of notifications already shown (see the push handler)
 const SHELL = [
   "./",
   "index.html",
@@ -45,7 +46,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SHOWN).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -145,6 +146,10 @@ self.addEventListener("push", (event) => {
   } catch {
     msg = { body: event.data ? event.data.text() : "" };
   }
+  event.waitUntil(msg.id ? showRun(msg) : show(msg));
+});
+
+function show(msg, extra = {}) {
   // A reminder before a lesson carries its start time, and the title is written now: a push
   // that the phone got late says how many minutes are really left, or that the lesson started.
   let title = msg.title;
@@ -152,16 +157,58 @@ self.addEventListener("push", (event) => {
     const left = Math.round((msg.starts - Date.now()) / 60000);
     title = left > 0 ? msg.soon.replace("{n}", left) : msg.started;
   }
-  event.waitUntil(
-    self.registration.showNotification(title || "前期特編 時間割", {
-      body: msg.body || "",
-      tag: msg.tag,
-      renotify: Boolean(msg.tag),
-      icon: "icons/icon-192.png",
-      data: { url: msg.url || "./" },
-    }),
-  );
-});
+  return self.registration.showNotification(title || "前期特編 時間割", {
+    body: msg.body || "",
+    tag: msg.tag,
+    renotify: Boolean(msg.tag),
+    icon: "icons/icon-192.png",
+    data: { url: msg.url || "./", id: msg.id },
+    ...extra,
+  });
+}
+
+// When the server has more than one notification for this device at once, it sends each as its
+// own push, and each push carries copies of the others (`also`, see bundleRun in
+// worker/src/timetable.js): Apple keeps only one of them for an iPhone it can't reach right then.
+// Every one not shown yet is shown here, each as its own notification, so one push that gets
+// through brings all of them. The ids shown are kept for two days. A push whose notifications
+// were all shown already (brought by an earlier push) shows its own again in place of the
+// earlier copy, quietly: every push must show a notification. Pushes are handled one at a time
+// (Web Locks), as iOS may run two of them at once.
+async function showRun(msg) {
+  const run = async () => {
+    const cache = await caches.open(SHOWN);
+    const key = (id) => `shown/${encodeURIComponent(id)}`;
+    const { also = [], ...own } = msg;
+    let shown = 0;
+    for (const m of [own, ...also]) {
+      if (!m.id || (m !== own && m.until && Date.now() > m.until)) continue;
+      if (await cache.match(key(m.id))) continue;
+      await cache.put(key(m.id), new Response(String(Date.now())));
+      await show({ ...m, url: own.url });
+      shown++;
+    }
+    if (!shown) {
+      const earlier = await self.registration.getNotifications().catch(() => []);
+      for (const n of earlier) if (n.data && n.data.id === own.id) n.close();
+      await show(own, { silent: true, renotify: false });
+    }
+    // Forget ids older than two days.
+    const old = Date.now() - 2 * 24 * 3600 * 1000;
+    for (const req of await cache.keys()) {
+      const res = await cache.match(req);
+      if (res && Number(await res.text()) < old) await cache.delete(req);
+    }
+  };
+  const locks = self.navigator && self.navigator.locks;
+  try {
+    await (locks ? locks.request("tokuhen-push", run) : run());
+  } catch {
+    // Storage or locks failed: still show this push's own notification.
+    const { also, ...own } = msg;
+    await show(own);
+  }
+}
 
 // Tapping a notification brings the app forward, or opens it.
 self.addEventListener("notificationclick", (event) => {
