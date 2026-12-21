@@ -556,19 +556,21 @@ export function dayMessage(data, date, sel, lang, prefs = DEFAULT_PREFS, tomorro
 // Epoch ms of a time ("HH:MM") on a date in Japan.
 const epoch = (date, hhmm) => Date.parse(`${date}T00:00:00+09:00`) + toMinutes(hhmm) * 60000;
 
-// A reminder that the push service delivers late is still worth having until the lesson ends
-// (iPhones in standby or Low Power Mode can hold a push for many minutes). So it says when the
+// A reminder that the push service delivers late is still worth having for the first minutes of
+// the lesson (iPhones in standby or Low Power Mode can hold a push for many minutes). So it says when the
 // lesson starts and ends (`starts`, `ends`, epoch ms; `ends` null when not known), and the
 // service worker writes the title when it shows it: `soon` with {n} for the minutes left, or
 // `started` once the lesson has begun. `title` is the same as `soon` at the time of sending.
 const timing = (s, date, name, start, end) =>
   start ? { soon: s.nextTitle("{n}", name), started: s.startedTitle(name), starts: epoch(date, start), ends: end ? epoch(date, end) : null } : {};
 
-// Seconds a reminder stays deliverable: until the lesson ends, or an hour after it starts when
-// the end isn't known, and never less than until it starts.
-export const LESSON_FALLBACK = 3600 * 1000;
+// Seconds a reminder stays deliverable: until 10 minutes after the lesson starts (or its end, if
+// that comes sooner). Later than that it is no use: on 12/21 Apple held the 9:00 reminder for
+// period 1 and showed it at 10:00 beside the one for period 2.
+export const LATE_LIMIT = 10 * 60 * 1000;
 export function reminderTtl(message, nowMs) {
-  const until = message.ends || (message.starts ? message.starts + LESSON_FALLBACK : nowMs);
+  const late = message.starts ? message.starts + LATE_LIMIT : nowMs;
+  const until = message.ends ? Math.min(message.ends, late) : late;
   return Math.max(60, Math.round((until - nowMs) / 1000));
 }
 

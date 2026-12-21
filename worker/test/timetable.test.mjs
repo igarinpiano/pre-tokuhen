@@ -368,8 +368,13 @@ test("anyDue covers special days", () => {
 test("a reminder stays deliverable until the lesson ends", () => {
   const next = nextMessage(data, "2026-12-01", 2, sel, "ja", 10); // 12:40–13:35
   const sent = Date.parse("2026-12-01T12:30:00+09:00");
-  assert.equal(reminderTtl(next, sent), 65 * 60);
-  assert.equal(reminderTtl({ ...next, ends: null }, sent), 70 * 60, "an hour after the start when the end isn't known");
+  assert.equal(reminderTtl(next, sent), 20 * 60, "until 10 minutes after the start");
+  assert.equal(reminderTtl({ ...next, ends: null }, sent), 20 * 60, "the same when the end isn't known");
+  assert.equal(reminderTtl({ ...next, ends: next.starts + 5 * 60000 }, sent), 15 * 60, "a lesson shorter than that: until its end");
+  // 12/21: the 9:00 reminder for period 1 (9:10–10:00) must not reach the phone at 10:00.
+  const p1 = nextMessage(real, "2026-12-21", 0, sel, "ja", 10);
+  const nine = Date.parse("2026-12-21T09:00:00+09:00");
+  assert.equal(nine + reminderTtl(p1, nine) * 1000, Date.parse("2026-12-21T09:20:00+09:00"));
   assert.equal(reminderTtl({ title: "x" }, sent), 60, "nothing known: the shortest");
   // A once text with its own title keeps it: the device mustn't rewrite it.
   const once = applyOnce(next, [{ id: "x", ja: { title: "お知らせ" } }], "ja");
