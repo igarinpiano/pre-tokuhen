@@ -310,7 +310,7 @@ export async function tick(env, nowMs) {
       } else {
         m = nextMessage(data, today, r.slot, g.sel, g.lang, left, g.prefs, specials);
         if (m) {
-          // Still of use until the lesson ends (the device rewrites the title, see nextMessage).
+          // Still of use until 10 minutes into the lesson (the device rewrites the title, see nextMessage).
           ttl = Math.max(left * 60, reminderTtl(m, at));
           const { ends, ...rest } = m;
           m = rest;
