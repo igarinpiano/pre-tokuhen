@@ -9,10 +9,12 @@ import {
 const real = JSON.parse(readFileSync(new URL("../../data/timetable.json", import.meta.url), "utf8"));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // The tests of event days and special days use 1/5–1/6 as event days, as they were before the
-// real file got the K-pack timetable (tested on its own below).
+// real file got the K-pack timetable (tested on its own below), and 1/7 as a day without times,
+// as it was before the real file got its morning-SHR times (also tested on their own below).
 const data = clone(real);
 data.days["2027-01-05"] = { event: "kpack" };
 data.days["2027-01-06"] = { event: "kpack" };
+data.days["2027-01-07"].bells = null;
 const sel = parseSel("class=3&division=l&soc-bckl=pol");
 // Runs the cron once a minute through the whole day, as the Worker does.
 const wholeDay = (date, prefs, specials) => {
@@ -114,6 +116,22 @@ test("K-pack days: their own times, and the day's type in the title", () => {
   assert.equal(m.body.split("\n")[3], "4時間目 11:50 国語 234教室");
   const n = nextMessage(real, "2027-01-06", 4, sel, "ja", 10);
   assert.deepEqual([n.title, n.body], ["あと10分：数学②", "5時間目 · 13:15〜14:25 · 234教室"]);
+});
+
+test("1/7–1/8: SHR in the morning, lessons from 9:00", () => {
+  const day = (date, prefs) => {
+    const out = [];
+    for (let m = 0; m < 1440; m++) out.push(...dueReminders(real, date, m - 1, m, prefs).map((r) => ({ ...r, at: m })));
+    return out.map(hm);
+  };
+  assert.deepEqual(day("2027-01-07"), [["day", "8:50"], ["next", "9:55"], ["next", "12:35"], ["next", "13:40"]]);
+  assert.deepEqual(day("2027-01-08"), [["day", "8:50"], ["next", "9:55"], ["next", "11:00"], ["next", "12:35"], ["next", "14:45"]]);
+  assert.deepEqual(day("2027-01-08", parsePrefs("day=t0600")).slice(0, 2), [["day", "6:00"], ["next", "8:50"]]);
+  const m = dayMessage(real, "2027-01-08", sel, "ja");
+  assert.equal(m.title, "今日の時間割 1/8（金）");
+  assert.equal(m.body.split("\n")[0], "1時間目 9:00 物理 242教室");
+  const n = nextMessage(real, "2027-01-07", 2, sel, "ja", 10);
+  assert.deepEqual([n.title, n.body], ["あと10分：物理", "4時間目 · 12:45〜13:40 · 242教室"]);
 });
 
 test("texts", () => {
