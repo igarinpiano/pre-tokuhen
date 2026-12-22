@@ -17,7 +17,8 @@ The site at https://igarinpiano.github.io/pre-tokuhen/ draws the timetable with 
 4. The cell is a subject id: its name is `subjects[id].ja` (or `.en`). If the id is a key of `electives` (e.g. `soc-bckl`), the lesson is the student's chosen elective, one of the listed subject ids; without a choice, show the subject's own name and `detail`.
 5. A key listed in the slot's `changed` differs from the usual timetable.
 6. Times: the day's `bells` if it has one (a set name, explicit times, or `null` for unknown), otherwise `bells[<day type>]`, where the day type is the day's `type` (`"a"` 午前特, `"p"` 午後特, `"k"` the K-pack mock exam days) or `"normal"`. A set may name another set. A double lesson runs from the start of its first period to the end of its last.
-7. Room: `columns` maps each class and division to a room (`room`). Subjects with `combined: true` gather students from several divisions, so they have no single room.
+7. SHR: a day may have `shr`, the short homeroom as `["HH:MM", "HH:MM"]` (ordinary days: 5 minutes after period 3, for 10 minutes; none on Thursdays).
+8. Room: `columns` maps each class and division to a room (`room`). Subjects with `combined: true` gather students from several divisions, so they have no single room.
 
 Example: on 2026-12-01, class 3 / division L has 1: 化学 (chem), 2–3: 英語 (en), 4: 社会BCKL (soc-bckl, the student's social studies elective), 5–6: 国語 (ja).
 

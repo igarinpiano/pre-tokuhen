@@ -479,13 +479,23 @@ export function renderWeek(root, ctx) {
   const days = weekRange(model, date);
   const today = todayISO();
   const parts = [];
+  // A thin SHR row goes after the period it follows (0: before period 1), for each place an SHR
+  // has in this week. rowOf(p) is the grid row of period p, shrRow(k) that of the SHR after k.
+  const shrAt = [...new Set(days.map((d) => (model.event(d) ? null : model.shrAfter(d))).filter((k) => k !== null))].sort((a, b) => a - b);
+  const before = (p) => shrAt.filter((k) => k < p).length;
+  const rowOf = (p) => 1 + p + before(p);
+  const shrRow = (k) => 2 + k + before(k);
+  const last = 2 + 6 + shrAt.length; // the line after the last row
+  const rows = ["auto"];
+  for (let r = 2; r < last; r++) rows.push(shrAt.some((k) => shrRow(k) === r) ? "auto" : "var(--wk-row)");
   parts.push(`<div class="wk-corner" style="grid-row:1;grid-column:1"></div>`);
   for (let p = 1; p <= 6; p++) {
-    parts.push(`<div class="wk-period" style="grid-row:${p + 1};grid-column:1">${p}</div>`);
+    parts.push(`<div class="wk-period" style="grid-row:${rowOf(p)};grid-column:1">${p}</div>`);
   }
+  for (const k of shrAt) parts.push(`<div class="wk-period is-shr" style="grid-row:${shrRow(k)};grid-column:1" title="${esc(t.shr)}">${esc(t.shrTag)}</div>`);
   days.forEach((d, i) => {
     const c = i + 2;
-    parts.push(`<div class="wk-colbg${d === date ? " is-selected" : ""}" style="grid-row:1/8;grid-column:${c}" aria-hidden="true"></div>`);
+    parts.push(`<div class="wk-colbg${d === date ? " is-selected" : ""}" style="grid-row:1/${last};grid-column:${c}" aria-hidden="true"></div>`);
   });
   days.forEach((d, i) => {
     const c = i + 2;
@@ -499,16 +509,22 @@ export function renderWeek(root, ctx) {
       <span>${esc(formatShort(d))}</span>${type ? `<span class="daytype">${esc(type)}</span>` : ""}</button>`);
     const ev = model.event(d);
     if (ev) {
-      parts.push(`<div class="wk-event${past}" style="grid-row:2/8;grid-column:${c}">${eventCard(ev, true)}</div>`);
+      parts.push(`<div class="wk-event${past}" style="grid-row:2/${last};grid-column:${c}">${eventCard(ev, true)}</div>`);
       return;
     }
     if (!model.hasEntry(d)) {
-      parts.push(`<div class="wk-off${past}" style="grid-row:2/8;grid-column:${c}"><span>${esc(t.noClasses)}</span></div>`);
+      parts.push(`<div class="wk-off${past}" style="grid-row:2/${last};grid-column:${c}"><span>${esc(t.noClasses)}</span></div>`);
       return;
+    }
+    const shr = model.shr(d);
+    if (shr) {
+      const label = `${t.shr} ${shr[0]}–${shr[1]}`;
+      parts.push(`<div class="wk-cell wk-shr g-other${past}" style="grid-row:${shrRow(model.shrAfter(d))};grid-column:${c}" aria-label="${esc(label)}" title="${esc(label)}"${timeAttrs(d, shr)}>
+        <span class="slot-time">${esc(shr[0])}–${esc(shr[1])}</span></div>`);
     }
     for (const slot of model.day(d).slots) {
       const r = model.resolve(slot, sel);
-      const rows = `${slot.periods[0] + 1}/${slot.periods[slot.periods.length - 1] + 2}`;
+      const rows = `${rowOf(slot.periods[0])}/${rowOf(slot.periods[slot.periods.length - 1]) + 1}`;
       const times = model.times(d, slot.periods);
       const tm = slotTimes(times);
       const attrs = `style="grid-row:${rows};grid-column:${c}"${timeAttrs(d, times)}`;
@@ -537,7 +553,7 @@ export function renderWeek(root, ctx) {
       </div>
     </div>
     <div class="wk-scroll">
-      <div class="wk-grid" style="grid-template-columns:var(--wk-period-w) repeat(${days.length}, minmax(var(--wk-col-min), 1fr))">${parts.join("")}</div>
+      <div class="wk-grid" style="grid-template-columns:var(--wk-period-w) repeat(${days.length}, minmax(var(--wk-col-min), 1fr));grid-template-rows:${rows.join(" ")}">${parts.join("")}</div>
     </div>`;
 
   root.querySelector(".stepper").addEventListener("click", (e) => {
@@ -573,25 +589,33 @@ export function renderDay(root, ctx) {
     body = `<div class="empty-state"><p>${esc(t.noClasses)}</p>
       ${next > date ? `<button type="button" class="text-btn" data-go="${next}">${esc(t.nextSchoolDay)}: ${esc(formatMedium(next))}</button>` : ""}</div>`;
   } else {
-    body = `<ol class="day-list">${entry.slots
-      .map((slot) => {
-        const r = model.resolve(slot, sel);
-        const times = model.times(date, slot.periods);
-        const tm = slotTimes(times);
-        const pl = periodLabel(slot.periods);
-        const label = times ? `${t.period(pl)} ${times[0]}–${times[1]}` : t.period(pl);
-        const head = `<div class="day-side">${tm.start}<div class="day-period"><span class="day-period-num">${esc(pl)}</span></div>${tm.end}</div>`;
-        const attrs = `aria-label="${esc(label)}"${timeAttrs(date, times)}`;
-        if (r.single) {
-          const item = r.items[0];
-          const l = model.label(item.subject, sel);
-          return `<li class="day-slot g-${l.group}${item.changed ? " is-changed" : ""}${slot.periods.length > 1 ? " is-double" : ""}"
-            ${attrs}>${head}<div class="day-subject">${subjectBlock(model, item, sel)}</div></li>`;
-        }
-        return `<li class="day-slot is-multi${slot.periods.length > 1 ? " is-double" : ""}" ${attrs}>
-          ${head}<div class="day-subject">${groupedList(model, r, slot.by, sel)}</div></li>`;
-      })
-      .join("")}</ol>`;
+    const items = entry.slots.map((slot) => {
+      const r = model.resolve(slot, sel);
+      const times = model.times(date, slot.periods);
+      const tm = slotTimes(times);
+      const pl = periodLabel(slot.periods);
+      const label = times ? `${t.period(pl)} ${times[0]}–${times[1]}` : t.period(pl);
+      const head = `<div class="day-side">${tm.start}<div class="day-period"><span class="day-period-num">${esc(pl)}</span></div>${tm.end}</div>`;
+      const attrs = `aria-label="${esc(label)}"${timeAttrs(date, times)}`;
+      if (r.single) {
+        const item = r.items[0];
+        const l = model.label(item.subject, sel);
+        return `<li class="day-slot g-${l.group}${item.changed ? " is-changed" : ""}${slot.periods.length > 1 ? " is-double" : ""}"
+          ${attrs}>${head}<div class="day-subject">${subjectBlock(model, item, sel)}</div></li>`;
+      }
+      return `<li class="day-slot is-multi${slot.periods.length > 1 ? " is-double" : ""}" ${attrs}>
+        ${head}<div class="day-subject">${groupedList(model, r, slot.by, sel)}</div></li>`;
+    });
+    // The SHR goes in after the lessons that end before it.
+    const shr = model.shr(date);
+    if (shr) {
+      const k = model.shrAfter(date);
+      const at = entry.slots.filter((slot) => slot.periods[slot.periods.length - 1] <= k).length;
+      items.splice(at, 0, `<li class="day-slot day-shr g-other" aria-label="${esc(`${t.shr} ${shr[0]}–${shr[1]}`)}"${timeAttrs(date, shr)}>
+        <div class="day-side"><span class="slot-time">${esc(shr[0])}–${esc(shr[1])}</span></div>
+        <div class="day-subject"><span class="subj-name">${esc(t.shr)}</span></div></li>`);
+    }
+    body = `<ol class="day-list">${items.join("")}</ol>`;
   }
 
   root.innerHTML = `

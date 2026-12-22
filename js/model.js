@@ -170,6 +170,24 @@ export class Model {
     return a && b ? [a[0], b[1]] : null;
   }
 
+  // The day's SHR (short homeroom) as [start, end], or null on days without one.
+  shr(date) {
+    const r = this.days[date] && this.days[date].shr;
+    return Array.isArray(r) && r.length === 2 ? r : null;
+  }
+
+  // How many of the day's periods end by the time its SHR starts (0: before period 1), or null.
+  shrAfter(date) {
+    const r = this.shr(date);
+    if (!r) return null;
+    let k = 0;
+    for (let p = 1; p <= 6; p++) {
+      const tm = this.times(date, [p]);
+      if (tm && tm[1] <= r[0]) k = p;
+    }
+    return k;
+  }
+
   // All weekdays of the term plus weekend days that have an entry.
   calendarDays(from, to) {
     const out = [];

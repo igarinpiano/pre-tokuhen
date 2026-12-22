@@ -36,6 +36,8 @@ function lessonsOf(model, sel, date) {
     }
     out.push({ s: toSec(times[0]), e: toSec(times[1]), period: periodLabel(slot.periods), name, group });
   }
+  const shr = model.shr(date);
+  if (shr) out.push({ s: toSec(shr[0]), e: toSec(shr[1]), period: "", name: t.shr, group: "other" });
   return out.sort((a, b) => a.s - b.s);
 }
 
@@ -55,7 +57,7 @@ function side(lesson, tag, fallback) {
   if (!lesson) return { word: "", period: "", name: fallback, cls: "ns-name ns-quiet" };
   return {
     word: tag,
-    period: lesson.name ? t.periodTag(lesson.period) : "",
+    period: lesson.name && lesson.period ? t.periodTag(lesson.period) : "",
     name: lesson.name || t.period(lesson.period),
     cls: `ns-name${lesson.group ? ` g-${lesson.group}` : ""}`,
   };
