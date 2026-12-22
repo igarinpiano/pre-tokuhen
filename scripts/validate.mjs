@@ -59,6 +59,12 @@ for (const [date, day] of Object.entries(data.days ?? {})) {
   }
   if (day.type !== undefined && !dayTypes[day.type]) fail(`${where}: unknown day type "${day.type}"`);
   if (day.bells !== undefined) checkBells(day.bells, `${where}.bells`);
+  if (day.shr !== undefined) {
+    const r = day.shr;
+    if (!Array.isArray(r) || r.length !== 2 || !r.every((t) => timeRe.test(t)) || r[0] >= r[1]) {
+      fail(`${where}.shr: expected ["HH:MM", "HH:MM"], start before end`);
+    }
+  }
   if (!Array.isArray(day.slots) || day.slots.length === 0) {
     fail(`${where}: needs "slots" or "event"`);
     continue;

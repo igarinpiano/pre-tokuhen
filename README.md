@@ -170,6 +170,10 @@ Everything the site shows comes from [`data/timetable.json`](data/timetable.json
   - `type` — `"a"` for 午前特 (AM-toku) days, `"p"` for 午後特 (PM-toku) days, `"k"` for the
     K-pack mock exam days (January 5–6), whose exams are listed as lessons with their own `bells`.
   - `bells` — this day's own period times, overriding `bells` for its type (see below).
+  - `shr` — the day's SHR (short homeroom) as `["HH:MM", "HH:MM"]`, shown between the lessons it
+    falls between. On ordinary days it starts 5 minutes after period 3 and lasts 10 minutes
+    (`["11:50", "12:00"]`); Thursdays have none, and days with their own times leave it out unless
+    the notice gives one.
 - `subjects` — names (`ja`, `en`), optional shorter names for tight spaces (`abbr`, e.g. the timeline's row labels), one- or two-letter labels for timeline cells (`short`), and color group.
 - `electives` — the choices for each elective subject.
 - `events` — all-day events with a note.
