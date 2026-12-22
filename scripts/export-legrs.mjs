@@ -6,7 +6,8 @@
 //   koza_val  divisions in column order (column i is class i and division koza_val[i - 1])
 //   color     color group per subject index (CSS variables --<group>0 / --<group>1)
 //   classes   subject names; cells hold an index into this list
-//   types     day layouts: per type, the lesson blocks as [first period, length, 0 = 講座 | 1 = 組]
+//   types     day layouts: per type, the lesson blocks as [first period, length, 0 = 講座 | 1 = 組];
+//             [0, 0, 1] is the day's SHR (no period number), placed among the lessons where it falls
 //   dat       one entry per date: [["M.D", type, all-day event?], column 1, …, column 8],
 //             where a column lists one subject index per block of its type.
 //
@@ -39,7 +40,7 @@ const SUBJECTS = [
   ["pe-amo", "体AMO", "pe"],
   ["pe-ckn", "体CKN", "pe"],
   ["pe-bl", "体BL", "pe"],
-  ["shr", "SHR", "shr"], // not in timetable.json; js.js adds it after the third period
+  ["shr", "SHR", "shr"], // a day's `shr`, and the SHR period of the K-pack days
   ["lhr", "LHR", "lhr"],
   ["jishu", "自習", "jishu"],
 ];
@@ -66,25 +67,52 @@ const TYPES = [
   { note: "12,3 (午前特, last day)", blocks: [[1, 2, 1], [3, 1, 1]] },
   { note: "all-day event, no lessons", blocks: [] },
 ];
+// The day's SHR as a block of its own: no period number, no length, the same for every class.
+const SHR_BLOCK = [0, 0, 1];
 const sig = (blocks) => JSON.stringify(blocks);
 function typeOf(blocks) {
   let t = TYPES.findIndex((type) => sig(type.blocks) === sig(blocks));
-  if (t < 0) t = TYPES.push({ note: "added by export-legrs.mjs", blocks }) - 1;
+  if (t < 0) {
+    const note = blocks.map(([p, len]) => (len ? Array.from({ length: len }, (_, i) => p + i).join("") : "SHR")).join(",");
+    t = TYPES.push({ note: `${note} (added by export-legrs.mjs)`, blocks }) - 1;
+  }
   return t;
 }
 
 const columns = data.columns; // [{class: "1", division: "a"}, …] in the sheet's order
 const md = (iso) => `${Number(iso.slice(5, 7))}.${Number(iso.slice(8, 10))}`;
 
+// The day's period times, as js/model.js finds them (null: not known).
+function periodTimes(day, p) {
+  const all = data.bells || {};
+  let bells = "bells" in day ? day.bells : all[day.type || "normal"];
+  if (typeof bells === "string") bells = all[bells];
+  return bells ? bells[String(p)] || null : null;
+}
+
+// The day's slots, with its SHR (if any) put in after the lessons that end before it starts.
+function slotsWithShr(day) {
+  const slots = day.slots || [];
+  if (!day.shr) return slots;
+  let k = 0; // the last period that ends by the SHR's start (0: before period 1)
+  for (let p = 1; p <= 6; p++) {
+    const tm = periodTimes(day, p);
+    if (tm && tm[1] <= day.shr[0]) k = p;
+  }
+  const at = slots.filter((s) => s.periods[s.periods.length - 1] <= k).length;
+  return [...slots.slice(0, at), { shr: true }, ...slots.slice(at)];
+}
+
 const days = Object.entries(data.days)
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([date, day]) => {
-    const slots = day.slots || [];
-    const blocks = slots.map((s) => [s.periods[0], s.periods.length, s.by === "class" ? 1 : 0]);
+    const slots = slotsWithShr(day);
+    const blocks = slots.map((s) => (s.shr ? SHR_BLOCK : [s.periods[0], s.periods.length, s.by === "class" ? 1 : 0]));
     const header = [md(date), typeOf(blocks)];
     if (day.event) header.push(data.events[day.event].ja);
     const cols = columns.map((col) =>
       slots.map((s) => {
+        if (s.shr) return subjectIndex("shr");
         const id = s.cells[s.by === "class" ? col.class : col.division];
         if (id === undefined) throw new Error(`${date} ${s.periods}: no cell for ${s.by} ${col[s.by]}`);
         return subjectIndex(id);
